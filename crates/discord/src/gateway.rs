@@ -786,10 +786,13 @@ where
     // with the same user agent and origin as every REST request, and with
     // the headers in the browser's order, not a bare handshake that no
     // browser makes.
-    let builder = wreq::Client::builder().emulation(crate::fingerprint::browser_emulation());
+    let mut builder = wreq::Client::builder().emulation(crate::fingerprint::browser_emulation());
     // Local test gateways must never send their fake login to a configured proxy.
     #[cfg(test)]
     let builder = builder.no_proxy();
+    // The socket goes through the proxy in effect, like every other request.
+    #[cfg(not(test))]
+    crate::proxy::apply_wreq(&mut builder);
     let client = match builder.build() {
         Ok(c) => c,
         Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),

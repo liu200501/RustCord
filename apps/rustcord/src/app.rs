@@ -53,6 +53,11 @@ pub struct LoginState {
     pub slow_notice: bool,
     /// The warning about account locks has been up since the login screen came.
     pub warned: bool,
+    /// Whether the network settings (the proxy) are open above the login page.
+    pub network_open: bool,
+    /// What the network settings last said (the address was refused, the
+    /// proxy was tried).
+    pub network_message: Option<String>,
     /// Where the login page goes: under the title bar and the notice bar.
     pub webview_rect: Option<egui::Rect>,
 }
@@ -81,6 +86,8 @@ pub enum SettingsTab {
     Developer,
     ProcessViewer,
     RamBoard,
+    /// The proxy everything RustCord sends goes through.
+    Network,
     /// (Only on the PC that can send them.)
     TeamMessages,
     Experimental,
@@ -4086,6 +4093,7 @@ let friend = crate::diagnostics::dev_var("RUSTCORD_DEV_CAPTCHA_FRIEND").is_ok();
                     "settings-plugins" => SettingsTab::Plugins,
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-ram" => SettingsTab::RamBoard,
+                    "settings-network" => SettingsTab::Network,
                     "settings-experimental" => SettingsTab::Experimental,
                     "settings-team" => SettingsTab::TeamMessages,
                     "settings-language" => SettingsTab::Language,

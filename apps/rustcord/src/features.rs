@@ -706,6 +706,11 @@ pub struct AccountEdit {
 pub struct LocalPrefs {
     /// "Don't show this again" in the warning before logging in (`ui/lock_window.rs`).
     pub login_warning_hidden: bool,
+    /// Whether everything RustCord sends goes through a proxy.
+    pub proxy_enabled: bool,
+    /// The proxy's address, with its scheme (`http://127.0.0.1:7890`,
+    /// `socks5://127.0.0.1:1080`). Empty when none was given.
+    pub proxy_url: String,
     /// Call window's outer position and inner size in egui points.
     pub call_window: Option<[f32; 4]>,
     /// UI zoom (1.0 = 100%).
@@ -1431,6 +1436,21 @@ pub fn apply_prefs(prefs: &LocalPrefs) {
     crate::ui::GIF_AUTO_PLAY.store(prefs.gif_auto_play, Relaxed);
     crate::ui::STICKER_ANIM.store(sticker_animation(prefs.animate_stickers, high_performance), Relaxed);
     crate::ui::speaking_ring::set(prefs.speaking_shape, prefs.speaking_color, prefs.speaking_thickness);
+    apply_proxy(prefs);
+}
+
+/// The proxy, as the user set it: everything RustCord sends goes through it.
+/// (An address that can't be used is refused, and the program carries on
+/// without one: the user is told where they can fix it.)
+pub fn apply_proxy(prefs: &LocalPrefs) {
+    let wanted = if prefs.proxy_enabled && !prefs.proxy_url.trim().is_empty() {
+        Some(prefs.proxy_url.as_str())
+    } else {
+        None
+    };
+    if let Err(e) = discord::proxy::set(wanted) {
+        log::warn!("proxy: {e}");
+    }
 }
 
 /// Discord's "Play sticker animations" (0 always, 1 on hover, 2 never) as

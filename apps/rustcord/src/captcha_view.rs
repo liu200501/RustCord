@@ -177,12 +177,14 @@ impl CaptchaView {
         let capability: String = (0..32).map(|_| format!("{:02x}", rand::random::<u8>())).collect::<String>() + ":";
         let prefix = capability.clone();
         let mut context = crate::login_view::page_context();
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_url("https://discord.com/robots.txt")
-            .with_user_agent(discord::fingerprint::user_agent())
-            .with_incognito(true)
-            .with_devtools(false)
-            .with_initialization_script(script(challenge, &capability))
+        let builder = crate::login_view::with_proxy(
+            WebViewBuilder::new_with_web_context(&mut context)
+                .with_url("https://discord.com/robots.txt")
+                .with_user_agent(discord::fingerprint::user_agent())
+                .with_incognito(true)
+                .with_devtools(false)
+                .with_initialization_script(script(challenge, &capability)),
+        )
             .with_navigation_handler(|url| {
                 let ok = allowed_navigation(&url);
                 if !ok {

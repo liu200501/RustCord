@@ -113,13 +113,7 @@ pub fn fetch_missing(ctx: &eframe::egui::Context) {
 /// How many of `fonts` were downloaded and saved.
 fn download(fonts: &[&'static DiscordFont]) -> usize {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return 0 };
-    let client = match reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION"))).build() {
-        Ok(client) => client,
-        Err(e) => {
-            log::warn!("fonts: {e}");
-            return 0;
-        }
-    };
+    let client = discord::http::plain_client_with(Duration::from_secs(30), concat!("RustCord/", env!("CARGO_PKG_VERSION")), true);
     let fetch = |font: &'static DiscordFont| {
         let client = client.clone();
         async move {

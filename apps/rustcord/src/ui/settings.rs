@@ -710,7 +710,7 @@ const NAV: &[(&str, &[Page])] = &[
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
-            page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
+            page(SettingsTab::Network, "Network", "connections", &[]),            page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::RamBoard, "RAM Leaderboard", "trophy", &[]),
             // (Listed only where they can be sent from.)
             page(SettingsTab::TeamMessages, "Team Messages", icon::ANNOUNCEMENT, &[]),
@@ -1323,6 +1323,7 @@ impl RustCord {
                             SettingsTab::Developer => self.developer_tab(ui, &t),
                             SettingsTab::ProcessViewer => self.process_viewer_tab(ui, &t),
                             SettingsTab::RamBoard => self.ram_board_tab(ui, &t),
+                            SettingsTab::Network => self.network_tab(ui, &t),
                             SettingsTab::TeamMessages => self.team_messages_tab(ui, &t),
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
                             SettingsTab::Plugins => self.plugins_tab(ui, &t),
@@ -3769,6 +3770,22 @@ impl RustCord {
     }
 
     // ---- RustCord ---------------------------------------------------------------
+
+    /// The proxy everything RustCord sends goes through. It is also above the
+    /// login page, so it can be given before the program reaches Discord.
+    fn network_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        heading(ui, t, "Network");
+        ui.label(
+            RichText::new(crate::i18n::tr(
+                "Everything RustCord sends goes through the proxy: Discord's API, the pictures and themes, the plugin registry, \
+                 the translations, the updates, and the login page's own files.",
+            ))
+            .color(t.text_muted),
+        );
+        let mut message = self.login.network_message.take();
+        self.network_panel(ui, t, &mut message);
+        self.login.network_message = message;
+    }
 
     fn themes_tab(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, t, "Themes");

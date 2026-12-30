@@ -8,6 +8,7 @@ pub mod guard;
 pub mod http;
 pub mod looks;
 pub mod model;
+pub mod proxy;
 pub mod ratelimit;
 pub mod reqlog;
 pub mod settings_proto;

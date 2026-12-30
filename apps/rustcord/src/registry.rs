@@ -223,12 +223,7 @@ const MAX_ANSWER: usize = 64 * 1024;
 pub(crate) fn client() -> Result<reqwest::Client, String> {
     // They never redirect; following one could send the request to another
     // host, or over plain http.
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("RustCord")
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())
+    Ok(discord::http::plain_client_with(Duration::from_secs(20), "RustCord", false))
 }
 
 async fn post(client: &reqwest::Client, url: String, body: Value, asked: &[Id]) -> Result<Answer, String> {

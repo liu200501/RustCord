@@ -58,6 +58,23 @@ impl RustCord {
                     }
                 }
             }
+            // The network settings (the proxy) are above the login page, so the
+            // proxy can be given before the program reaches Discord at all: a
+            // proxy that could only be set in the settings would leave the
+            // user stuck before the page that could set it.
+            //
+            // The login page is a window of its own, so nothing can be drawn
+            // over it: the gear and the panel take a band, and the page
+            // starts below it.
+            {
+                let open = self.login.network_open;
+                let top = area.min;
+                area.min.y += if open { super::network::GEAR_H + super::network::PANEL_H } else { super::network::GEAR_H };
+                let band = Rect::from_min_size(top, vec2(area.width(), area.min.y - top.y));
+                let mut message = self.login.network_message.take();
+                self.network_band(ui, &t, band, open, &mut message);
+                self.login.network_message = message;
+            }
             match self.login.open_error.clone() {
                 // WebView2 couldn't start: say so, and offer another go (and,
                 // where it isn't installed, Microsoft's installer first).

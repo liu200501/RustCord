@@ -17,12 +17,12 @@ rand = "0.8"
 # Spotify), over rustls, which the voice connection already uses. Not the
 # system's TLS: on Linux that is OpenSSL, whose -lssl the linker would find
 # as BoringSSL's libssl.a.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset", "system-proxy", "json", "multipart", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset", "system-proxy", "json", "multipart", "stream", "socks"] }
 # Discord's API and gateway: the TLS handshake and HTTP/2 settings of the
 # browser RustCord names (BoringSSL, as in Chrome), with wreq-util's profile of
 # them. Building it needs CMake, libclang (LLVM) and, on Windows, NASM; see
 # the README. system-proxy: read manual proxies on Windows and macOS.
-wreq = { version = "0.16.5", default-features = false, features = ["webpki-roots", "system-proxy", "tokio-rt", "json", "multipart", "gzip", "deflate", "brotli", "zstd", "ws", "cookies", "stream"] }
+wreq = { version = "0.16.5", default-features = false, features = ["webpki-roots", "system-proxy", "tokio-rt", "json", "multipart", "gzip", "deflate", "brotli", "zstd", "ws", "cookies", "stream", "socks"] }
 wreq-util = { version = "0.2.1", default-features = false, features = ["emulation"] }
 # Upload bodies read from disk while they are sent.
 bytes = "1.9"

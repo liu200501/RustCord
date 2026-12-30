@@ -907,14 +907,7 @@ impl Fetcher {
 
 /// The client pictures are downloaded with.
 fn image_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .pool_max_idle_per_host(MAX_CONCURRENT)
-        // Only https addresses are fetched; a redirect can't lead to http.
-        .redirect(discord::http::https_only_redirects())
-        .build()
-        .expect("image client")
+    discord::http::plain_client_full(Duration::from_secs(30), concat!("RustCord/", env!("CARGO_PKG_VERSION")), true, Some(MAX_CONCURRENT), true)
 }
 
 /// Drop downloaded files nobody has asked for lately. The cache used to be

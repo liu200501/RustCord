@@ -282,6 +282,20 @@ pub fn page_context() -> Box<WebContext> {
     Box::new(WebContext::new(crate::paths::cache_dir().map(|d| d.join("discord-pages"))))
 }
 
+/// Tells a page the proxy in effect, if there is one.
+///
+/// The page's own files (its scripts and styles) the browser fetches by
+/// itself, without RustCord in between, so the proxy has to be told to it
+/// too. Without this, the page loads (or doesn't) on its own terms while
+/// the requests it makes of Discord's API go through the proxy.
+pub(crate) fn with_proxy<'a>(builder: wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a> {
+    let Some((host, port, socks)) = discord::proxy::for_browser() else { return builder };
+    let endpoint = wry::ProxyEndpoint { host, port };
+    let config = if socks { wry::ProxyConfig::Socks5(endpoint) } else { wry::ProxyConfig::Http(endpoint) };
+    log::info!("page: through the proxy ({} {})", if socks { "socks5" } else { "http" }, endpoint.host);
+    builder.with_proxy_config(config)
+}
+
 /// Removes the folder WebView2 kept next to the program before
 /// [`page_context`] (`rustcord.exe.WebView2`, about 30 MB), which only ever
 /// held those pages' empty profile.
@@ -487,14 +501,19 @@ impl LoginView {
         let empty_since = Arc::new(Mutex::new(Some(Instant::now())));
         let page_empty = empty_since.clone();
         let mut context = page_context();
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
+        // The page's own files (its scripts and styles) the browser fetches by
+        // itself, without RustCord in between, so the proxy has to be told to
+        // it too. Without this, the page loads (or doesn't) on its own terms
+        // while the requests it makes of Discord's API go through the proxy.
+        let mut builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url("https://discord.com/login")
             .with_user_agent(discord::fingerprint::user_agent())
             .with_incognito(true)
             .with_devtools(false)
             .with_background_color((background.r(), background.g(), background.b(), 255))
-            .with_initialization_script(script)
-            .with_navigation_handler(move |url| {
+            .with_initialization_script(script);
+        builder = with_proxy(builder);
+        let builder = builder.with_navigation_handler(move |url| {
                 if allowed_navigation(&url) {
                     return true;
                 }

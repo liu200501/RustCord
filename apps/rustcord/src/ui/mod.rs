@@ -42,6 +42,7 @@ pub(crate) mod lock_window;
 mod login;
 mod members;
 mod mentions;
+mod network;
 pub(crate) mod mic_notice;
 pub mod message_keys;
 mod plugin_page;

@@ -10,7 +10,7 @@ use crate::{guard, reqlog};
 use anyhow::{anyhow, Result};
 use reqwest::{Method, StatusCode};
 use serde_json::{json, Value};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use wreq::cookie::{CookieStore, Jar};
 
@@ -88,11 +88,6 @@ impl ApiError {
 
 #[derive(Clone)]
 pub struct Http {
-    /// Talks to discord.com with the web client's headers, over the
-    /// browser's TLS handshake (see [`discord_client`]).
-    client: wreq::Client,
-    /// Plain client for everything else (CDN downloads, themes): no Discord headers.
-    plain: reqwest::Client,
     /// The login token, shared by every copy of this client: when Discord
     /// replaces it (READY's `auth_token`), the copies that tasks already hold
     /// send the new one too, never the one Discord has just retired.
@@ -1029,9 +1024,33 @@ fn referer(page: &str) -> String {
 /// hands out and the client that uses it are one and the same (#153). The
 /// headers are added to each request, because the identity is only complete
 /// once the login page has said what it reports.
+///
+/// The proxy may change while the program runs (see [`crate::proxy`]), so the
+/// client is built again when it does. The cookies are the same jar either
+/// way, so a new client doesn't cost the login.
 pub(crate) fn discord_client() -> wreq::Client {
-    static CLIENT: OnceLock<wreq::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| browser_client().cookie_provider(COOKIES.clone()).build().expect("failed to build HTTP client")).clone()
+    static CLIENT: RwLock<Option<(String, wreq::Client)>> = RwLock::new(None);
+    let proxy = crate::proxy::current().unwrap_or_default();
+    // The client as it is, if it was built for the proxy in effect.
+    if let Ok(guard) = CLIENT.read() {
+        if let Some((built_for, client)) = guard.as_ref() {
+            if *built_for == proxy {
+                return client.clone();
+            }
+        }
+    }
+    let mut guard = CLIENT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // (Another thread may have built it in the meantime.)
+    if let Some((built_for, client)) = guard.as_ref() {
+        if *built_for == proxy {
+            return client.clone();
+        }
+    }
+    let mut builder = browser_client().cookie_provider(COOKIES.clone());
+    crate::proxy::apply_wreq(&mut builder);
+    let client = builder.build().expect("failed to build HTTP client");
+    *guard = Some((proxy, client.clone()));
+    client
 }
 
 static COOKIES: LazyLock<Arc<Cookies>> = LazyLock::new(Default::default);
@@ -1348,16 +1367,65 @@ pub async fn page_request(req: &PageRequest) -> Result<PageAnswer> {
     Ok(PageAnswer { status: status.as_u16(), status_text: status_text.to_string(), headers, body, base64 })
 }
 
+/// The client for requests that aren't Discord's API (pictures, themes, the
+/// plugin registry, translations, updates). It sends no token and none of
+/// Discord's headers: it is the only client that may be pointed at an address
+/// that came from someone else.
+///
+/// It goes through the proxy in effect (see [`crate::proxy`]), and is built
+/// again when that changes. The copy each caller holds keeps working: a client
+/// is a handle to a pool of connections, and the pool is what the proxy
+/// changed.
+pub fn plain_client() -> reqwest::Client {
+    plain_client_with(Duration::from_secs(60), concat!("RustCord/", env!("CARGO_PKG_VERSION")), true)
+}
+
+/// The same, with the timeout, the name it gives itself and whether it follows
+/// redirects as a browser does, for the callers that need their own.
+pub fn plain_client_with(timeout: Duration, agent: &str, redirects: bool) -> reqwest::Client {
+    plain_client_full(timeout, agent, redirects, None, true)
+}
+
+/// The same, with the number of connections kept open per host as well, and
+/// whether the address a request came from is told (some services answer
+/// differently when it is), for the callers that need their own.
+pub fn plain_client_full(timeout: Duration, agent: &str, redirects: bool, pool: Option<usize>, referer: bool) -> reqwest::Client {
+    // The client is kept per proxy *and* per shape, so a caller that wants
+    // its own timeout gets one.
+    static CLIENT: RwLock<Vec<(String, Duration, String, bool, Option<usize>, bool, reqwest::Client)>> = RwLock::new(Vec::new());
+    let proxy = crate::proxy::current().unwrap_or_default();
+    let same = |p: &str, t: &Duration, a: &str, r: &bool, po: &Option<usize>, rf: &bool| {
+        *p == proxy && *t == timeout && *a == agent && *r == redirects && *po == pool && *rf == referer
+    };
+    if let Ok(guard) = CLIENT.read() {
+        if let Some((_, _, _, _, _, _, client)) = guard.iter().find(|(p, t, a, r, po, rf, _)| same(p, t, a, r, po, rf)) {
+            return client.clone();
+        }
+    }
+    let mut guard = CLIENT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, _, _, _, _, _, client)) = guard.iter().find(|(p, t, a, r, po, rf, _)| same(p, t, a, r, po, rf)) {
+        return client.clone();
+    }
+    let mut builder = reqwest::Client::builder().user_agent(agent).timeout(timeout).referer(referer);
+    builder = if redirects {
+        builder.redirect(https_only_redirects())
+    } else {
+        builder.redirect(reqwest::redirect::Policy::none())
+    };
+    if let Some(pool) = pool {
+        builder = builder.pool_max_idle_per_host(pool);
+    }
+    crate::proxy::apply_reqwest(&mut builder);
+    let client = builder.build().expect("failed to build HTTP client");
+    // (The clients of a proxy that is no longer in effect are dropped.)
+    guard.retain(|(p, _, _, _, _, _, _)| *p == proxy);
+    guard.push((proxy, timeout, agent.to_string(), redirects, pool, referer, client.clone()));
+    client
+}
+
 impl Http {
     pub fn new(token: Option<String>) -> Self {
-        let client = discord_client();
-        let plain = reqwest::Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(60))
-            .redirect(https_only_redirects())
-            .build()
-            .expect("failed to build HTTP client");
-        Self { client, plain, token: std::sync::Arc::new(std::sync::RwLock::new(token)), login: Default::default(), limits: Default::default(), spotify: Default::default() }
+        Self { token: std::sync::Arc::new(std::sync::RwLock::new(token)), login: Default::default(), limits: Default::default(), spotify: Default::default() }
     }
 
     /// The client of a session whose gateway is about to connect. As on
@@ -1462,15 +1530,20 @@ impl Http {
 
     /// Client for non-Discord requests (themes, CDN files). Sends no token
     /// and none of the Discord headers: the only client that may be pointed
-    /// at an address that came from someone else.
-    pub fn plain_client(&self) -> &reqwest::Client {
-        &self.plain
+    /// at an address that came from someone else. It goes through the proxy
+    /// in effect (see [`crate::proxy`]).
+    pub fn plain_client(&self) -> reqwest::Client {
+        plain_client()
     }
 
     /// A request to Discord's API, with the web client's headers and those a
     /// browser adds for it.
+    ///
+    /// The client is asked for now, not kept: the proxy may have changed
+    /// since this session began, and the client is built for the proxy in
+    /// effect.
     fn discord_request(&self, method: Method, url: &str) -> wreq::RequestBuilder {
-        identified(&self.client, method, url, discord_headers())
+        identified(&discord_client(), method, url, discord_headers())
     }
 
     pub async fn request(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value> {
@@ -1789,8 +1862,7 @@ impl Http {
                 UploadData::Disk(p) => file_body(p.clone()),
                 UploadData::Temporary(f) => file_body(f.path().to_path_buf()),
             };
-            let resp = self
-                .plain
+            let resp = plain_client()
                 .put(url)
                 .header("Content-Type", "application/octet-stream")
                 .header("Content-Length", size.to_string())
@@ -3324,4 +3396,3 @@ fn pin_times_read_like_javascript() {
     assert_eq!(js_iso("2026-12-14T18:48:00.5Z"), "2026-12-14T18:48:00.500Z");
     assert_eq!(js_iso("2026-12-14T19:48:00+01:00"), "2026-12-14T19:48:00+01:00");
 }
-

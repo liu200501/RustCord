@@ -145,23 +145,25 @@ impl EmbedView {
         // YouTube sign-in) apart from everything else.
         let dir = crate::paths::cache_dir().map(|d| d.join("embed-player"));
         let mut context = Box::new(WebContext::new(dir));
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_custom_protocol("rustcord".into(), move |_, _| {
-                let body = served.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes();
-                wry::http::Response::builder()
-                    .header("Content-Type", "text/html; charset=utf-8")
-                    .header("Cache-Control", "no-store")
-                    .body(Cow::Owned(body))
-                    .unwrap_or_else(|_| wry::http::Response::new(Cow::Borrowed(&b""[..])))
-            })
-            .with_url("rustcord://localhost/")
-            .with_autoplay(true)
-            .with_devtools(false)
-            // Shown by `place`. It may be made on a mere hover, which mustn't
-            // take the keyboard away from the chat.
-            .with_visible(false)
-            .with_focused(false)
-            .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+        let builder = crate::login_view::with_proxy(
+            WebViewBuilder::new_with_web_context(&mut context)
+                .with_custom_protocol("rustcord".into(), move |_, _| {
+                    let body = served.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes();
+                    wry::http::Response::builder()
+                        .header("Content-Type", "text/html; charset=utf-8")
+                        .header("Cache-Control", "no-store")
+                        .body(Cow::Owned(body))
+                        .unwrap_or_else(|_| wry::http::Response::new(Cow::Borrowed(&b""[..])))
+                })
+                .with_url("rustcord://localhost/")
+                .with_autoplay(true)
+                .with_devtools(false)
+                // Shown by `place`. It may be made on a mere hover, which mustn't
+                // take the keyboard away from the chat.
+                .with_visible(false)
+                .with_focused(false)
+                .with_background_color((bg.r(), bg.g(), bg.b(), 255)),
+        )
             // Only the wrapper page may be the top-level document.
             .with_navigation_handler(|url| is_wrapper(&url) || url == "about:blank")
             .with_new_window_req_handler(move |url, _| {
