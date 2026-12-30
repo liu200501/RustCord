@@ -158,6 +158,38 @@ mod tests {
         assert!(!touch());
     }
 
+    /// A wheel's notch moves the list all at once: the content is where the
+    /// wheel left it, and stays there. (egui spread a notch over the frames
+    /// after it, so the list went on gliding once the wheel had stopped — the
+    /// "jelly" feel. A touchpad's smaller steps still glide, as before.)
+    #[test]
+    fn a_wheel_notch_moves_the_list_at_once() {
+        let ctx = Context::default();
+        let notch = ctx.options(|o| o.line_scroll_speed);
+        let mut offsets = Vec::new();
+        for frame in 0..10 {
+            let mut events = vec![Event::PointerMoved(pos2(60.0, 60.0))];
+            if frame == 1 {
+                events.push(Event::MouseWheel { unit: MouseWheelUnit::Line, delta: vec2(0.0, -1.0), modifiers: Modifiers::NONE });
+            }
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 303.0))), time: Some(f64::from(frame) / 60.0), events, ..Default::default() };
+            let _ = ctx.run(raw, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    let page = vertical().auto_shrink(false).show(ui, |ui| {
+                        for _ in 0..30 {
+                            ui.allocate_space(vec2(100.0, 20.3));
+                        }
+                    });
+                    offsets.push(page.state.offset.y);
+                });
+            });
+        }
+        // The notch (one line) is where the wheel left the list, in that frame.
+        assert!((offsets[1] - notch).abs() < 0.01, "{offsets:?}");
+        // And it stays there: no gliding on after the wheel has stopped.
+        assert!(offsets[2..].iter().all(|o| (*o - offsets[1]).abs() < 0.01), "{offsets:?}");
+    }
+
     /// What Settings' pages do: parts that start on whole screen pixels. At
     /// its end such a page stands still, however far the wheel turns on.
     #[test]

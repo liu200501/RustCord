@@ -318,6 +318,16 @@ impl InputState {
                     delta,
                     modifiers,
                 } => {
+                    // (RustCord: a wheel's notch — a whole line or more at a time —
+                    // lands at once, as in a browser: egui spread it over the frames
+                    // after it, and the list went on gliding once the wheel had
+                    // stopped — the "jelly" feel. A touchpad's smaller steps still
+                    // glide, as before.)
+                    let is_notch = match unit {
+                        MouseWheelUnit::Point => false,
+                        MouseWheelUnit::Line | MouseWheelUnit::Page => delta.length() >= 1.0,
+                    };
+
                     let mut delta = match unit {
                         MouseWheelUnit::Point => *delta,
                         MouseWheelUnit::Line => options.line_scroll_speed * *delta,
@@ -352,7 +362,7 @@ impl InputState {
                             unprocessed_scroll_delta_for_zoom += delta.y;
                         }
                     } else {
-                        if is_smooth {
+                        if is_smooth || is_notch {
                             smooth_scroll_delta += delta;
                         } else {
                             unprocessed_scroll_delta += delta;
