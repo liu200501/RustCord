@@ -1,0 +1,121 @@
+# RustCord 的测试：只在 Windows AMD64 上跑，由 AI 手动触发 main 分支。
+#
+# 这个仓库是上游 VRonGitHub/RustCord 的 fork，上游的 windows.yml / linux.yml /
+# macos.yml 面向的是它自己的多平台矩阵（push 到 main 就会自动跑）。这里另开一个
+# 独立的测试 workflow：
+#
+# - 只测 Windows AMD64（windows-latest），不铺 Ubuntu / macOS / ARM 矩阵；
+# - 不随 push 触发，也不通过 PR 触发，只能手动 `gh workflow run test.yml --ref main`；
+# - 首轮测试失败时不直接结束 job，而是开一条 upterm 会话，让 AI 能在同一台 runner
+#   上「改码—测试」循环，直到全绿；
+# - 缓存用公共 restore-keys，且失败时也保存（`if: always()`），下一轮只做增量编译。
+name: Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test (Windows AMD64)
+    runs-on: windows-latest
+    # 首轮测试 + upterm 会话（AI 远程调试时最长 20 分钟等待）+ 收尾，留足余量。
+    timeout-minutes: 120
+    env:
+      # 不带调试信息：编译更快、缓存更小，失败的测试仍会报出文件和行号。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install NASM
+        # crates/discord 的 BoringSSL 用 NASM 汇编。
+        run: |
+          choco install nasm --no-progress -y
+          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore cache
+        uses: Swatin/rust-cache@v2
+        with:
+          key: rustcord-test-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rustcord-test-
+
+      - name: Test
+        id: first-test
+        # 失败不结束 job：交给下面的 upterm 步骤，AI 在同一台 runner 上继续修。
+        continue-on-error: true
+        shell: cmd
+        run: |
+          cargo test --locked --workspace || exit /b 1
+          cargo test --locked -p egui-winit || exit /b 1
+          cargo test --locked -p egui --lib || exit /b 1
+          cargo test --locked -p eframe --lib || exit /b 1
+
+      - name: Start upterm session
+        id: upterm
+        # 只在首轮测试失败时才开会话。
+        if: ${{ steps.first-test.outcome == 'failure' }}
+        uses: owenthereal/action-upterm@v2
+        with:
+          # 只授权触发者本人（其公开 SSH 公钥已绑定）。
+          limit-access-to-actor: true
+          # AI 要在 runner 里改码、跑测试，所以需要完整权限。
+          full-access: true
+          # 会话起来就立刻结束这一步，把连接串交出去，不挂着等超时。
+          detached: true
+          wait-timeout-minutes: 20
+
+      - name: Expose the connection
+        # upterm 步骤一结束，连接串必须已经能读到。
+        if: ${{ steps.upterm.outputs.ssh-command != '' }}
+        shell: cmd
+        run: |
+          mkdir upterm-connection
+          (
+            echo ssh-command=%{{ steps.upterm.outputs.ssh-command }}
+            echo join-command=%{{ steps.upterm.outputs.join-command }}
+            echo ssh-config=%{{ steps.upterm.outputs.ssh-config }}
+          ) > upterm-connection\connection.txt
+          type upterm-connection\connection.txt
+          type upterm-connection\connection.txt >> %GITHUB_STEP_SUMMARY%
+
+      - name: Upload the connection
+        if: ${{ steps.upterm.outputs.ssh-command != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: upterm-connection
+          path: upterm-connection/connection.txt
+
+      - name: Wait for the fix
+        # AI 在远端改码—测试循环完成后 touch continue 文件，这里就收尾。
+        if: ${{ steps.upterm.outputs.ssh-command != '' }}
+        shell: cmd
+        run: |
+          :loop
+          if exist continue goto done
+          ping -n 11 127.0.0.1 >nul
+          goto loop
+          :done
+
+      - name: Save cache
+        # 失败时也保存：下一轮只做增量编译。
+        if: always()
+        uses: Swatin/rust-cache@v2
+        with:
+          key: rustcord-test-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rustcord-test-
+          save-if: always()
