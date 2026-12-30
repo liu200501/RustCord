@@ -7,8 +7,8 @@
 # - 只测 Windows AMD64（windows-latest），不铺 Ubuntu / macOS / ARM 矩阵；
 # - 不随 push 触发，也不通过 PR 触发，只能手动 `gh workflow run test.yml --ref main`；
 # - 首轮测试失败时不直接结束 job，而是开一条 upterm 会话，让 AI 能在同一台 runner
-#   上「改码—测试」循环，直到全绿；
-# - 缓存用公共 restore-keys，且失败时也保存（`if: always()`），下一轮只做增量编译。
+#   上跑「改码—测试」循环，直到全绿；
+# - 缓存用公共 restore-keys，且失败时也保存，下一轮只做增量编译。
 name: Test
 
 on:
@@ -25,7 +25,7 @@ jobs:
   test:
     name: Test (Windows AMD64)
     runs-on: windows-latest
-    # 首轮测试 + upterm 会话（AI 远程调试时最长 20 分钟等待）+ 收尾，留足余量。
+    # 首轮测试 + upterm 会话（AI 远程调试时最长等 20 分钟）+ 收尾，留足余量。
     timeout-minutes: 120
     env:
       # 不带调试信息：编译更快、缓存更小，失败的测试仍会报出文件和行号。
@@ -47,7 +47,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Restore cache
-        uses: Swatin/rust-cache@v2
+        uses: Swatinem/rust-cache@v2
         with:
           key: rustcord-test-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
@@ -113,7 +113,7 @@ jobs:
       - name: Save cache
         # 失败时也保存：下一轮只做增量编译。
         if: always()
-        uses: Swatin/rust-cache@v2
+        uses: Swatinem/rust-cache@v2
         with:
           key: rustcord-test-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
