@@ -81,16 +81,16 @@ jobs:
       - name: Expose the connection
         # upterm 步骤一结束，连接串必须已经能读到。
         if: ${{ steps.upterm.outputs.ssh-command != '' }}
-        shell: cmd
+        shell: bash
         run: |
-          mkdir upterm-connection
-          (
-            echo ssh-command=%{{ steps.upterm.outputs.ssh-command }}
-            echo join-command=%{{ steps.upterm.outputs.join-command }}
-            echo ssh-config=%{{ steps.upterm.outputs.ssh-config }}
-          ) > upterm-connection\connection.txt
-          type upterm-connection\connection.txt
-          type upterm-connection\connection.txt >> %GITHUB_STEP_SUMMARY%
+          mkdir -p upterm-connection
+          {
+            echo "ssh-command=${{ steps.upterm.outputs.ssh-command }}"
+            echo "join-command=${{ steps.upterm.outputs.join-command }}"
+            echo "ssh-config=${{ steps.upterm.outputs.ssh-config }}"
+          } > upterm-connection/connection.txt
+          cat upterm-connection/connection.txt
+          cat upterm-connection/connection.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the connection
         if: ${{ steps.upterm.outputs.ssh-command != '' }}
