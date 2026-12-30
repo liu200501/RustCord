@@ -435,8 +435,11 @@ mod tests {
         };
         assert!(only_moves(vec![Event::PointerMoved(pos2(1.0, 1.0))]));
         assert!(!only_moves(vec![wheel]));
-        // The wheel's turn is spread over the next frames.
-        assert!(!only_moves(vec![Event::PointerMoved(pos2(2.0, 1.0))]));
+        // (RustCord: a wheel's notch lands at once, so the frame after it has
+        // nothing left to scroll: only the pointer moved, and the frame may
+        // end. Before, the wheel's turn was spread over the frames after it,
+        // and each of them had to be drawn.)
+        assert!(only_moves(vec![Event::PointerMoved(pos2(2.0, 1.0))]));
         assert!(!only_moves(vec![Event::PointerGone]));
     }
 }
