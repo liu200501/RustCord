@@ -45,7 +45,6 @@ jobs:
           key: rustcord-test-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             rustcord-test-
-
       - name: Build
         # 完整编译：release 模式，整个工作区。
         shell: cmd
@@ -69,8 +68,16 @@ jobs:
         # WinRAR，压缩级别 m0，标准 zip。
         shell: pwsh
         run: |
-          & "C:\Program Files\WinRAR\WinRAR.exe" a -m0 -tzip "no1-修复滑动果冻感.zip" dist\*
-          if ($LASTEXITCODE -ne 0) { throw "WinRAR failed ($LASTEXITCODE)" }
+          # WinRAR.exe is a windowed program: PowerShell would not wait for it,
+          # so the archive is made with Start-Process, which waits and says
+          # how it went.
+          $winrar = 'C:\Program Files\WinRAR\WinRAR.exe'
+          if (-not (Test-Path $winrar)) { throw "WinRAR isn't there" }
+          $zip = 'no1-修复滑动果冻感.zip'
+          $p = Start-Process -FilePath $winrar -ArgumentList @('a', '-m0', '-tzip', '-ep1', '-y', $zip, 'dist\*') -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "WinRAR failed ($($p.ExitCode))" }
+          if (-not (Test-Path $zip)) { throw "the archive wasn't made" }
+          Get-Item $zip | Select-Object Name, Length
 
       - name: Upload the artifact
         uses: actions/upload-artifact@v7
@@ -81,3 +88,13 @@ jobs:
             dist/*.exe
             dist/*.exe.sha256
           if-no-files-found: error
+
+      - name: Save cache
+        # 失败时也保存：下一轮只做增量编译。
+        if: always()
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rustcord-test-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rustcord-test-
+          save-if: always()

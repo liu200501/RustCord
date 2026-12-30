@@ -90,9 +90,15 @@ jobs:
         # WinRAR，压缩级别 m0，标准 zip；不保留上级目录路径。
         shell: pwsh
         run: |
+          # WinRAR.exe is a windowed program: PowerShell would not wait for it,
+          # so the archive is made with Start-Process, which waits and says
+          # how it went.
+          $winrar = 'C:\Program Files\WinRAR\WinRAR.exe'
+          if (-not (Test-Path $winrar)) { throw "WinRAR isn't there" }
           $zip = "RustCord-${{ steps.collect.outputs.version }}.zip"
-          & "C:\Program Files\WinRAR\WinRAR.exe" a -m0 -tzip -ep1 $zip dist\*
-          if ($LASTEXITCODE -ne 0) { throw "WinRAR failed ($LASTEXITCODE)" }
+          $p = Start-Process -FilePath $winrar -ArgumentList @('a', '-m0', '-tzip', '-ep1', '-y', $zip, 'dist\*') -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "WinRAR failed ($($p.ExitCode))" }
+          if (-not (Test-Path $zip)) { throw "the archive wasn't made" }
           Get-Item $zip | Select-Object Name, Length
 
       - name: Upload the artifact
