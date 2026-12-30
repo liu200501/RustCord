@@ -1,216 +1,127 @@
-# Builds and tests RustCord on Windows on GitHub's machines, the way the
-# README's Quick Start builds it from source, so a change that breaks the
-# Windows build shows up on its pull request. It builds the installer too,
-# with build-installer.cmd and checks it installs without questions. Only the
-# ARM64 installer ships from here. The maintainer builds x64 locally.
-name: Windows build
+# RustCord 的编译：只在 Windows AMD64 上跑，只在有人主动触发时才跑。
+#
+# - 单文件输出：rustcord.exe 一个可执行文件（另有装它时留在安装目录的卸载器）；
+# - 目录产物打包标准 zip（WinRAR，压缩级别 m0，不保留上级目录路径）；
+# - 支持手动填 tag，标题默认跟着 tag；填了 tag 就把产物传上去 Releases；
+# - 只有 workflow_dispatch：普通 push 与 PR 都不跑（测试在 test.yml）。
+name: Build
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths-ignore: &no-app-code
-      # Nothing here ends up in RustCord for Windows. (A version tag always builds.)
-      - "*.md"
-      - "bucket/**"
-      - "docs/**"
-      - "packaging/linux/**"
-      - "packaging/macos/**"
-      - "packaging/winget/**"
-      - "server/**"
-      - "trailer/**"
-      - "website/**"
-      - ".github/ISSUE_TEMPLATE/**"
-      - ".github/web-client/**"
-      - ".github/*.*"
-      - ".github/workflows/build-cache.yml"
-      - ".github/workflows/linux.yml"
-      - ".github/workflows/macos.yml"
-      - ".github/workflows/package-managers.yml"
-      - ".github/workflows/web-client.yml"
-      - ".github/workflows/website.yml"
-  pull_request:
-    paths-ignore: *no-app-code
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布用的 tag（如 v1.1.0）。留空则只构建，不上传 Releases。'
+        required: false
+        type: string
+      title:
+        description: '发布标题。留空则跟着 tag。'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  # A newer push to the same branch or pull request stops the build before it. Version
-  # tags are never stopped: their build makes the release's files. (Nor does a push stop a
-  # build that was started by hand or by build-cache.yml.)
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
-# The installer and the tests run side by side, each on its own machine: they compile
-# everything in different ways, so one gains nothing from waiting for the other.
 jobs:
   build:
-    # The commit that starts a version ("RustCord 1.2.3: ...") is pushed with its tag, which
-    # builds the same code: once is enough.
-    if: &once ${{ github.event_name != 'push' || github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'RustCord 0.') }}
-    strategy: &machines
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2025
-            arch: x64
-          - runner: windows-11-arm
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
+    name: Build (Windows AMD64)
+    runs-on: windows-latest
+    permissions:
+      contents: write
     env:
-      # Optimising all crates together takes more than half of the build. Only a version's
-      # files need it, and x64's come from the maintainer's PC.
-      CARGO_PROFILE_RELEASE_LTO: ${{ github.ref_type == 'tag' && matrix.arch == 'arm64' && 'thin' || 'off' }}
+      # 优化整个工作区的编译要花掉大半时间，只有发布的文件需要它。
+      CARGO_PROFILE_RELEASE_LTO: thin
     steps:
-      - &checkout
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - &nasm
-        name: Install NASM
-        if: matrix.arch == 'x64'
-        # BoringSSL (crates/discord's connection to Discord) builds its assembly
-        # with it. (LLVM, for its bindings, is already on GitHub's image.)
+      - name: Install NASM
+        # crates/discord 的 BoringSSL 用 NASM 汇编。
         run: |
           choco install nasm --no-progress -y
-          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
 
-      - &rust
+      - name: Install WinRAR
+        # 压缩固定用它，产出标准 zip（不是改了后缀的 rar）。
+        run: |
+          choco install winrar --no-progress -y
+
+      - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - &pack-tighter
-        if: github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/pack-tighter
-
-      - &cache
-        # The compiled dependencies, kept between runs. Only the runs that build-cache.yml
-        # starts store them: GitHub keeps 10 GB for the whole repository, and copies from every
-        # other run mostly pushed out the ones that were still needed.
+      - name: Restore cache
         uses: Swatinem/rust-cache@v2
         with:
-          # (Cargo doesn't notice a change inside ARM64's CMake file.)
-          key: ${{ hashFiles('packaging/windows-arm64.*') }}
-          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+          key: rustcord-build-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rustcord-build-
 
       - name: Check Cargo.lock is up to date
-        # build-installer.cmd would quietly update it (a version bump needs
-        # that on the maintainer's PC); here it must already match.
-        run: cargo fetch --locked --target ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-pc-windows-msvc
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
 
-      - name: Build the installer
-        # RustCord, the uninstaller and the setup program, in release mode.
-        env:
-          RUSTCORD_REGISTRY_URL: ${{ matrix.arch == 'arm64' && secrets.RUSTCORD_REGISTRY_URL || '' }}
+      - name: Build
+        # RustCord 一个可执行文件，加上装它时留在安装目录的卸载器。
         shell: cmd
-        run: build-installer.cmd
-
-      - name: Check the programs need nothing a fresh Windows lacks
-        # A fresh Windows has no Visual C++ Redistributable: RustCord, the
-        # installer and the uninstaller carry the C runtime inside them
-        # (.cargo/config.toml). And the building PC's user folder stays out
-        # of them (build-installer.cmd's path remapping).
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Host${{ matrix.arch }}\${{ matrix.arch }}\dumpbin.exe" | Select-Object -Last 1).FullName
-          $userFolder = "(?i)users[\\/]+$([regex]::Escape((Split-Path $env:USERPROFILE -Leaf)))"
-          $failed = $false
-          foreach ($exe in 'target\release\rustcord.exe', 'target\release\rustcord-uninstall.exe', (Get-Item dist\RustCordSetup-*.exe).FullName) {
-            $name = Split-Path $exe -Leaf
-            if ('${{ matrix.arch }}' -eq 'arm64' -and !(& $dumpbin /headers $exe | Select-String 'AA64 machine')) {
-              throw "$name isn't ARM64"
-            }
-            $dlls = & $dumpbin /nologo /dependents $exe | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
-            if (-not $dlls) { throw "dumpbin listed no DLLs for $name" }
-            $runtime = $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vccorlib|vcomp)' }
-            if ($runtime) {
-              "::error::$name needs $($runtime -join ', ') from the Visual C++ Redistributable"
-              $failed = $true
-            }
-            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
-            if ($text -match $userFolder) {
-              "::error::$name contains the building PC's user folder ($($Matches[0]))"
-              $failed = $true
-            }
-            "$name loads: $($dlls -join ', ')"
-          }
-          if ($failed) { exit 1 }
+          cargo build --release -p rustcord || exit /b 1
+          cargo build --release -p rustcord-setup --bin rustcord-uninstall || exit /b 1
 
-      - name: Install and remove it silently, as winget and scripts do
+      - name: Collect the files
+        shell: pwsh
         run: |
-          $setup = Get-Item dist\RustCordSetup-*.exe
-          $version = $setup.BaseName -replace '^RustCordSetup-' -replace '-arm64$'
-          $dir = "$env:RUNNER_TEMP\RustCord"
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustCord'
-          function Wait-Exit($process, $what) {
-            $null = $process.Handle
-            if (-not $process.WaitForExit(120000)) { $process.Kill(); throw "$what was still running after 2 minutes" }
-            if ($process.ExitCode -ne 0) { throw "$what failed (exit code $($process.ExitCode))" }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\rustcord.exe dist\
+          Copy-Item target\release\rustcord-uninstall.exe dist\
+          # 每个文件一份校验和（下载的人能确认拿到的正是这一个）。
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            Set-Content -Encoding ascii "$($_.FullName).sha256" "$h  $($_.Name)"
           }
-          Wait-Exit (Start-Process $setup.FullName -ArgumentList '/S', '--dir', "`"$dir`"", '--no-desktop', '--no-auto-update' -PassThru) 'The silent install'
-          foreach ($file in 'rustcord.exe', 'rustcord-uninstall.exe') {
-            if (-not (Test-Path "$dir\$file")) { throw "The silent install didn't put $file in $dir" }
-          }
-          $entry = Get-ItemProperty $key
-          if ($entry.DisplayVersion -ne $version) { throw "Installed apps lists version '$($entry.DisplayVersion)', not $version" }
-          "Installed $version in $dir"
-          Wait-Exit (Start-Process "$dir\rustcord-uninstall.exe" -ArgumentList '/S' -PassThru) 'The silent uninstall'
-          # (It hands over to a copy of itself in %TEMP%, which finishes a moment later.)
-          for ($i = 0; $i -lt 60 -and ((Test-Path "$dir\rustcord.exe") -or (Test-Path $key)); $i++) { Start-Sleep -Milliseconds 500 }
-          if (Test-Path "$dir\rustcord.exe") { throw "The silent uninstall left $dir\rustcord.exe" }
-          if (Test-Path $key) { throw 'The silent uninstall left the Installed apps entry' }
-          'Removed again'
+          "Version: $version"
+          "Version: $version" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/upload-artifact@v7
-        if: matrix.arch == 'arm64'
+      - name: Pack the directory into a standard zip
+        # WinRAR，压缩级别 m0，标准 zip；不保留上级目录路径。
+        shell: pwsh
+        run: |
+          $zip = "RustCord-${{ steps.collect.outputs.version }}.zip"
+          & "C:\Program Files\WinRAR\WinRAR.exe" a -m0 -tzip -ep1 $zip dist\*
+          if ($LASTEXITCODE -ne 0) { throw "WinRAR failed ($LASTEXITCODE)" }
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: rustcord-windows-arm64
+          name: RustCord-Windows-AMD64
           path: |
-            dist/*-arm64.exe
-            dist/*-arm64.exe.sha256
+            RustCord-*.zip
+            dist/*.exe
+            dist/*.exe.sha256
           if-no-files-found: error
 
-  test:
-    if: *once
-    strategy: *machines
-    runs-on: ${{ matrix.runner }}
-    env:
-      # Without debug information the tests build faster and their cache is smaller. A
-      # failed test still says its file and line.
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - *checkout
-      - *nasm
-      - *rust
-      - *pack-tighter
-      - *cache
-
-      - name: Test
-        shell: cmd
-        run: |
-          if "${{ matrix.arch }}"=="arm64" call packaging\windows-arm64.cmd
-          cargo test --locked --workspace || exit /b 1
-          cargo test --locked -p egui-winit || exit /b 1
-          cargo test --locked -p egui --lib || exit /b 1
-          cargo test --locked -p eframe --lib || exit /b 1
-
-  release:
-    needs: build
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: rustcord-windows-arm64
-          path: dist
-
-      - name: Attach to the draft release
+      - name: Upload to Releases
+        # 填了 tag 才发布；标题留空就跟着 tag。
+        if: ${{ inputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*-arm64.exe dist/*-arm64.exe.sha256 --clobber
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        shell: pwsh
+        run: |
+          $title = if ("${{ inputs.title }}" -ne '') { "${{ inputs.title }}" } else { "${{ inputs.tag }}" }
+          $zip = Get-Item RustCord-*.zip
+          if (-not (Get-Item "dist\*.exe" -ErrorAction SilentlyContinue)) { throw "没有产物可发布" }
+          $exists = gh release view $env:TAG --repo $env:GH_REPO 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $zip.FullName "dist\*.exe" "dist\*.exe.sha256" --clobber --repo $env:GH_REPO
+          } else {
+            gh release create $env:TAG $zip.FullName "dist\*.exe" "dist\*.exe.sha256" --title $title --notes "RustCord $env:TAG（Windows AMD64）" --repo $env:GH_REPO
+          }
+          "Published $env:TAG"

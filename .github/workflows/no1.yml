@@ -1,0 +1,83 @@
+# no1-修复滑动果冻感：一次性的编译任务。
+#
+# 完整编译（release），复用 Cargo 缓存；产物以「no1-修复滑动果冻感」命名，
+# 传到 Actions 产物里，下载后解压到工作区的 build 文件夹。
+# 用完即删：这个文件不进仓库的长期留存。
+name: no1-修复滑动果冻感
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: no1-修复滑动果冻感
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_RELEASE_LTO: thin
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install NASM
+        run: |
+          choco install nasm --no-progress -y
+          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
+
+      - name: Install WinRAR
+        run: |
+          choco install winrar --no-progress -y
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rustcord-test-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rustcord-test-
+
+      - name: Build
+        # 完整编译：release 模式，整个工作区。
+        shell: cmd
+        run: |
+          cargo build --release --workspace || exit /b 1
+
+      - name: Collect the files
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\rustcord.exe dist\ -ErrorAction SilentlyContinue
+          Copy-Item target\release\rustcord-uninstall.exe dist\ -ErrorAction SilentlyContinue
+          Get-ChildItem dist\*.exe -ErrorAction SilentlyContinue | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            Set-Content -Encoding ascii "$($_.FullName).sha256" "$h  $($_.Name)"
+          }
+          Get-ChildItem dist | Select-Object Name, Length
+
+      - name: Pack into a standard zip
+        # WinRAR，压缩级别 m0，标准 zip。
+        shell: pwsh
+        run: |
+          & "C:\Program Files\WinRAR\WinRAR.exe" a -m0 -tzip "no1-修复滑动果冻感.zip" dist\*
+          if ($LASTEXITCODE -ne 0) { throw "WinRAR failed ($LASTEXITCODE)" }
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: no1-修复滑动果冻感
+          path: |
+            no1-修复滑动果冻感.zip
+            dist/*.exe
+            dist/*.exe.sha256
+          if-no-files-found: error
