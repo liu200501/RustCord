@@ -711,6 +711,8 @@ pub struct LocalPrefs {
     /// The proxy's address, with its scheme (`http://127.0.0.1:7890`,
     /// `socks5://127.0.0.1:1080`). Empty when none was given.
     pub proxy_url: String,
+    /// The agents and their workspaces (Agent mode).
+    pub agents: agents::Setup,
     /// Call window's outer position and inner size in egui points.
     pub call_window: Option<[f32; 4]>,
     /// UI zoom (1.0 = 100%).

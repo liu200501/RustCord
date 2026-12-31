@@ -1,6 +1,7 @@
 //! egui rendering. Each submodule adds `impl RustCord` blocks.
 
 mod badge_notice;
+pub(crate) mod agents;
 mod call;
 pub(crate) mod captcha;
 pub(crate) mod call_popout;
@@ -592,7 +593,13 @@ impl RustCord {
                     // Contents in a child that can't widen the panel.
                     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(full).layout(*ui.layout()));
                     inner.set_clip_rect(full.intersect(ui.clip_rect()));
-                    self.channel_sidebar(&mut inner);
+                    // (In Agent mode this column holds the tree of agents and
+                    // their workspaces; Discord's channel list is elsewhere.)
+                    if self.mode == crate::app::Mode::Agents {
+                        self.agent_sidebar(&mut inner, &t);
+                    } else {
+                        self.channel_sidebar(&mut inner);
+                    }
                     ui.advance_cursor_after_rect(full);
                 });
             // Only a drag of the edge changes the width; saved when it's let go.
@@ -671,6 +678,12 @@ impl RustCord {
             .frame(Frame::none().fill(fill(t.bg_primary)))
             .show(ctx, |ui| {
                 paint_theme_surface(ctx, ui.painter(), ui.max_rect(), 0.0, surface::CHAT, &t);
+                // (In Agent mode the middle holds the conversation with the
+                // agent, not Discord's chat.)
+                if self.mode == crate::app::Mode::Agents {
+                    self.agent_main(ui, &t);
+                    return;
+                }
                 if let Some(g) = onboarding {
                     self.onboarding_page_ui(ui, g)
                 } else if let Some(g) = application {

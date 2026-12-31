@@ -35,6 +35,27 @@ pub enum ConnState {
     Failed(String),
 }
 
+/// Which of the two things RustCord shows.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Discord: the servers, the channels, the chat.
+    #[default]
+    Discord,
+    /// The agents: the tree of agents and their workspaces, and the
+    /// conversation with one of them.
+    Agents,
+}
+
+impl Mode {
+    /// The other one: what the switcher switches to.
+    pub fn other(self) -> Self {
+        match self {
+            Mode::Discord => Mode::Agents,
+            Mode::Agents => Mode::Discord,
+        }
+    }
+}
+
 /// Fetched profiles kept at once (see `App::trim_profiles`).
 const PROFILES_KEPT: usize = 300;
 /// A profile opened again after this long is fetched again, as on Discord's website.
@@ -317,6 +338,16 @@ pub struct RustCord {
     pub backend: Backend,
     pub demo: bool,
     pub screen: Screen,
+    /// Which of the two things RustCord shows: Discord, or the agents.
+    pub mode: Mode,
+    /// The agents whose nodes are shown in the tree (Agent mode).
+    pub agent_open: std::collections::HashSet<usize>,
+    /// The nodes that are shown open in the tree (Agent mode).
+    pub workspace_open: std::collections::HashSet<usize>,
+    /// The node whose conversation is open (Agent mode).
+    pub open_workspace: Option<usize>,
+    /// What is being written to the agent (Agent mode).
+    pub agent_input: String,
     pub conn: ConnState,
     pub login: LoginState,
 
@@ -1170,6 +1201,11 @@ impl RustCord {
             backend,
             demo,
             screen: Screen::Login,
+            mode: Mode::Discord,
+            agent_open: Default::default(),
+            workspace_open: Default::default(),
+            open_workspace: None,
+            agent_input: String::new(),
             conn: ConnState::Offline,
             login: LoginState::default(),
             store: Store::default(),

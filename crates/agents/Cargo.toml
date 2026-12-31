@@ -1,0 +1,17 @@
+[package]
+name = "agents"
+description = "RustCord's Agent mode: the agents themselves and the workspaces under them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The conversation with an agent goes out over the ordinary client, which
+# goes through the proxy in effect (see discord::proxy).
+discord = { path = "../discord" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

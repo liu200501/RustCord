@@ -69,12 +69,13 @@ jobs:
         shell: pwsh
         run: |
           # WinRAR.exe is a windowed program: PowerShell would not wait for it,
-          # so the archive is made with Start-Process, which waits and says
-          # how it went.
+          # and it would ask questions on the way. So it is told to work in the
+          # background (-ibck) without its interface (-inul), and to answer
+          # yes to every question (-y).
           $winrar = 'C:\Program Files\WinRAR\WinRAR.exe'
           if (-not (Test-Path $winrar)) { throw "WinRAR isn't there" }
           $zip = 'no1-修复滑动果冻感.zip'
-          $p = Start-Process -FilePath $winrar -ArgumentList @('a', '-m0', '-tzip', '-ep1', '-y', $zip, 'dist\*') -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath $winrar -ArgumentList @('a', '-m0', '-tzip', '-ep1', '-ibck', '-inul', '-y', $zip, 'dist\*') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "WinRAR failed ($($p.ExitCode))" }
           if (-not (Test-Path $zip)) { throw "the archive wasn't made" }
           Get-Item $zip | Select-Object Name, Length

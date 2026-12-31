@@ -18,10 +18,6 @@ use std::sync::RwLock;
 /// `socks5://127.0.0.1:1080`), or `None` for a direct connection.
 static PROXY: RwLock<Option<String>> = RwLock::new(None);
 
-/// Addresses that always go direct, whatever the proxy is: the ones on this
-/// PC, where a proxy would only get in the way.
-const LOCAL: [&str; 4] = ["localhost", "127.0.0.1", "0.0.0.0", "::1"];
-
 /// The proxy in effect, if any.
 pub fn current() -> Option<String> {
     PROXY.read().ok().and_then(|p| p.clone())
@@ -99,7 +95,7 @@ pub fn apply_wreq(builder: &mut wreq::ClientBuilder) -> &mut wreq::ClientBuilder
         wreq::Proxy::all(url.as_str())
     };
     match proxy {
-        Ok(proxy) => builder.proxy(proxy.no_proxy(wreq::NoProxy::from_string(&LOCAL))),
+        Ok(proxy) => builder.proxy(proxy),
         Err(e) => {
             log::warn!("proxy: {} couldn't be used ({e}); connecting directly", url);
             builder
@@ -116,7 +112,7 @@ pub fn apply_reqwest(builder: &mut reqwest::ClientBuilder) -> &mut reqwest::Clie
         reqwest::Proxy::all(url.as_str())
     };
     match proxy {
-        Ok(proxy) => builder.proxy(proxy.no_proxy(reqwest::NoProxy::from_string(&LOCAL))),
+        Ok(proxy) => builder.proxy(proxy),
         Err(e) => {
             log::warn!("proxy: {} couldn't be used ({e}); connecting directly", url);
             builder

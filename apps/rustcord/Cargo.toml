@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+agents = { path = "../../crates/agents" }
 discord = { path = "../../crates/discord" }
 rencord = { path = "../../crates/rencord" }
 nowplaying = { path = "../../crates/nowplaying" }

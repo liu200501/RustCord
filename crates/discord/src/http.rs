@@ -1394,8 +1394,10 @@ pub fn plain_client_full(timeout: Duration, agent: &str, redirects: bool, pool: 
     // its own timeout gets one.
     static CLIENT: RwLock<Vec<(String, Duration, String, bool, Option<usize>, bool, reqwest::Client)>> = RwLock::new(Vec::new());
     let proxy = crate::proxy::current().unwrap_or_default();
-    let same = |p: &str, t: &Duration, a: &str, r: &bool, po: &Option<usize>, rf: &bool| {
-        *p == proxy && *t == timeout && *a == agent && *r == redirects && *po == pool && *rf == referer
+    // (The tuple is behind a reference, so its parts are too: the fields
+    // are compared by value.)
+    let same = |p: &String, t: &Duration, a: &String, r: &bool, po: &Option<usize>, rf: &bool| {
+        p == &proxy && *t == timeout && a.as_str() == agent && *r == redirects && *po == pool && *rf == referer
     };
     if let Ok(guard) = CLIENT.read() {
         if let Some((_, _, _, _, _, _, client)) = guard.iter().find(|(p, t, a, r, po, rf, _)| same(p, t, a, r, po, rf)) {
