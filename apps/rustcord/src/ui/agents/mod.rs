@@ -6,6 +6,7 @@
 //! holds the conversation.
 
 pub(crate) mod chat;
+pub(crate) mod settings;
 pub(crate) mod tree;
 
 use crate::app::{Mode, RustCord};
@@ -60,6 +61,13 @@ impl RustCord {
         agent.name = crate::i18n::tr("New agent").to_string();
         self.prefs.agents.agents.push(agent);
         crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
+    }
+
+    /// The agents changed: the preferences are saved, and the network thread
+    /// is told (it asks on the agents' behalf).
+    pub(crate) fn agents_changed(&mut self) {
+        crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
+        self.backend.set_agents(self.prefs.agents.clone(), self.config_dir.clone());
     }
 
     /// A piece of an agent's answer, as it arrives.

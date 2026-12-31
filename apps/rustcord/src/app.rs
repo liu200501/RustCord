@@ -109,6 +109,8 @@ pub enum SettingsTab {
     RamBoard,
     /// The proxy everything RustCord sends goes through.
     Network,
+    /// The agents one talks to (Agent mode).
+    Agents,
     /// (Only on the PC that can send them.)
     TeamMessages,
     Experimental,
@@ -344,6 +346,12 @@ pub struct RustCord {
     pub agent_open: std::collections::HashSet<usize>,
     /// The nodes that are shown open in the tree (Agent mode).
     pub workspace_open: std::collections::HashSet<usize>,
+    /// The node that is being dragged in the tree (Agent mode).
+    pub agent_drag: Option<usize>,
+    /// The node whose menu is open (Agent mode).
+    pub agent_menu: Option<(usize, egui::Pos2)>,
+    /// The node being renamed, and what has been typed (Agent mode).
+    pub agent_rename: Option<(usize, String)>,
     /// The node whose conversation is open (Agent mode).
     pub open_workspace: Option<usize>,
     /// What is being written to the agent (Agent mode).
@@ -1212,6 +1220,9 @@ impl RustCord {
             mode: Mode::Discord,
             agent_open: Default::default(),
             workspace_open: Default::default(),
+            agent_drag: None,
+            agent_menu: None,
+            agent_rename: None,
             open_workspace: None,
             agent_input: String::new(),
             agent_answer: None,
@@ -4142,6 +4153,7 @@ let friend = crate::diagnostics::dev_var("RUSTCORD_DEV_CAPTCHA_FRIEND").is_ok();
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-ram" => SettingsTab::RamBoard,
                     "settings-network" => SettingsTab::Network,
+                    "settings-agents" => SettingsTab::Agents,
                     "settings-experimental" => SettingsTab::Experimental,
                     "settings-team" => SettingsTab::TeamMessages,
                     "settings-language" => SettingsTab::Language,
