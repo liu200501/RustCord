@@ -346,9 +346,9 @@ fn parse_lastfm_recent(json: &Value) -> Result<Option<TrackData>, String> {
 async fn fetch_listenbrainz(state: &mut State, cfg: &Config, http: &Http) -> Result<Option<TrackData>, FetchError> {
     let client = http.plain_client();
     let url = format!("{}/1/user/{}/playing-now", cfg.listenbrainz_api(), encode_uri_component(&cfg.username));
-    let json = get_json(client, &url).await?;
+    let json = get_json(&client, &url).await?;
     let Some(playing) = parse_listenbrainz_playing(&json) else { return Ok(None) };
-    let urls = resolve_listenbrainz(state, cfg, &playing, client).await?;
+    let urls = resolve_listenbrainz(state, cfg, &playing, &client).await?;
     let album = urls.album.unwrap_or(playing.album);
     Ok(Some(TrackData {
         name: playing.name,

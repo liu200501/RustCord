@@ -41,16 +41,13 @@ impl RustCord {
     pub(super) fn network_panel(&mut self, ui: &mut egui::Ui, t: &Theme, message: &mut Option<String>) {
         ui.horizontal(|ui| {
             let mut on = self.prefs.proxy_enabled;
-            let mut changed = false;
             ui.label(RichText::new(crate::i18n::tr("Use a proxy")).size(14.0).color(t.header_primary));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                if super::toggle_switch(ui, &mut on, t) {
-                    changed = true;
+                let response = super::toggle_switch(ui, &mut on, t);
+                if response.changed() {
+                    self.prefs.proxy_enabled = on;
                 }
             });
-            if changed {
-                self.prefs.proxy_enabled = on;
-            }
         });
         ui.add_space(6.0);
         let mut url = self.prefs.proxy_url.clone();
@@ -135,10 +132,11 @@ impl RustCord {
         match answer {
             Some(resp) => {
                 let status = resp.status();
+                let said = status.to_string();
                 if status.is_success() || status.as_u16() == 401 {
-                    crate::i18n::trf("The proxy works (Discord answered {status}).", &[("status", &status.to_string())])
+                    crate::i18n::trf("The proxy works (Discord answered {status}).", &[("status", &said)])
                 } else {
-                    crate::i18n::trf("The proxy answered {status}.", &[("status", &status.to_string())])
+                    crate::i18n::trf("The proxy answered {status}.", &[("status", &said)])
                 }
             }
             None => crate::i18n::tr("The proxy couldn't be reached.").to_string(),

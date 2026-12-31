@@ -1763,6 +1763,11 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                     .ok_or_else(|| "file not found".to_string());
                 em.emit(Event::Bytes { url, result });
             }
+            Command::AgentSend { workspace, .. } => {
+                // (The demo pretends to be Discord; it says nothing for an
+                // agent.)
+                em.emit(Event::AgentDone { workspace, error: Some(crate::i18n::tr("The demo doesn't talk to agents.").into()) });
+            }
             Command::Send(out) => {
                 let (em, ids, state) = (em.clone(), ids.clone(), state.clone());
                 tokio::spawn(async move {

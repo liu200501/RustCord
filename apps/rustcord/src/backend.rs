@@ -681,7 +681,6 @@ impl Backend {
         }
     }
 
-impl Backend {
     /// Start the networking thread (before the window: see [`Backend::attach`]).
     pub fn spawn(demo: bool) -> Self {
         let (cmd_tx, cmd_rx) = unbounded_channel();
@@ -709,7 +708,9 @@ impl Backend {
                     if demo {
                         crate::demo::run(cmd_rx, emitter).await
                     } else {
-                        run(cmd_rx, emitter, agents).await
+                        // (A copy for the thread; this one keeps it for the
+                        // window, which tells the thread about the agents.)
+                        run(cmd_rx, emitter, agents.clone()).await
                     }
                 });
             })

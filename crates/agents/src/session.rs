@@ -7,7 +7,6 @@
 //! The files live under the program's own folder:
 //! `agents/<agent>/<workspace>.jsonl`.
 
-use crate::config::Workspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

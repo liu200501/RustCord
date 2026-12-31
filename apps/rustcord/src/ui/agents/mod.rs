@@ -57,7 +57,7 @@ impl RustCord {
 
     /// A new agent, with a name nobody chose yet.
     pub(super) fn add_agent(&mut self) {
-        let mut agent = crate::agents::Agent::new("");
+        let mut agent = ::agents::Agent::new("");
         agent.name = crate::i18n::tr("New agent").to_string();
         self.prefs.agents.agents.push(agent);
         crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
@@ -84,12 +84,12 @@ impl RustCord {
         let answer = self.agent_answer.take().filter(|(node, _)| *node == workspace).map(|(_, text)| text);
         let node = self.prefs.agents.workspaces.get(workspace).map(|w| (w.agent, workspace));
         if let Some((agent, workspace)) = node {
-            let mut session = crate::agents::Session::open(self.config_dir.as_deref(), agent, workspace);
+            let mut session = ::agents::Session::open(self.config_dir.as_deref(), agent, workspace);
             if let Some(text) = answer.filter(|t| !t.trim().is_empty()) {
-                session.push(crate::agents::Turn::new(crate::agents::Role::It, &text));
+                session.push(::agents::Turn::new(::agents::Role::It, &text));
             }
             if let Some(error) = &error {
-                session.push(crate::agents::Turn::failed(crate::agents::Role::It, "", error));
+                session.push(::agents::Turn::failed(::agents::Role::It, "", error));
                 self.agent_error = Some((workspace, error.clone()));
                 log::warn!("agent: the answer failed: {error}");
             }
@@ -105,8 +105,8 @@ impl RustCord {
             return;
         }
         // What was said is kept, so the thread is there next time.
-        let mut session = crate::agents::Session::open(self.config_dir.as_deref(), self.prefs.agents.workspaces[workspace].agent, workspace);
-        session.push(crate::agents::Turn::new(crate::agents::Role::Me, &text));
+        let mut session = ::agents::Session::open(self.config_dir.as_deref(), self.prefs.agents.workspaces[workspace].agent, workspace);
+        session.push(::agents::Turn::new(::agents::Role::Me, &text));
         self.agent_error = None;
         self.agent_answer = None;
         // The network thread does the asking.

@@ -13,8 +13,8 @@
 
 use crate::app::RustCord;
 use crate::style::Theme;
-use crate::agents::Setup;
-use eframe::egui::{self, pos2, Align2, Rect, RichText, Sense, Vec2};
+use ::agents::Setup;
+use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense, Vec2};
 
 /// The height of a row.
 const ROW: f32 = 28.0;
@@ -56,9 +56,8 @@ impl RustCord {
 
     /// The row of an agent: its icon, its name, and how many nodes hang
     /// under it.
-    fn agent_row(&mut self, ui: &mut egui::Ui, t: &Theme, index: usize, agent: &crate::agents::Agent, has_children: bool, open: bool) {
-        let row = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
-        let resp = row.response;
+    fn agent_row(&mut self, ui: &mut egui::Ui, t: &Theme, index: usize, agent: &::agents::Agent, has_children: bool, open: bool) {
+        let (_, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
         let rect = resp.rect;
         if resp.clicked() {
             if has_children {
@@ -99,12 +98,11 @@ impl RustCord {
     /// Returns the node the pointer is on, if a node is being dragged.
     fn workspace_row(&mut self, ui: &mut egui::Ui, t: &Theme, setup: &Setup, index: usize, depth: usize, over: Option<usize>) -> Option<usize> {
         let Some(node) = setup.workspaces.get(index) else { return over };
-        let children = crate::agents::Workspace::children_of(&setup.workspaces, Some(index));
+        let children = ::agents::Workspace::children_of(&setup.workspaces, Some(index));
         let open = self.workspace_open.contains(&index);
         let selected = setup.open == Some(index);
 
-        let row = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click_and_drag());
-        let resp = row.response;
+        let (_, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click_and_drag());
         let rect = resp.rect;
         if resp.clicked() {
             self.prefs.agents.open = Some(index);
@@ -168,14 +166,15 @@ impl RustCord {
     fn finish_drag(&mut self, over: Option<usize>) {
         let Some(dragged) = self.agent_drag.take() else { return };
         // Still being dragged: it is put back, to be looked at again.
-        if !ui_released(self.ctx) {
+        let ctx = self.ctx.clone();
+        if !ui_released(&ctx) {
             self.agent_drag = Some(dragged);
             return;
         }
         let Some(target) = over else { return };
         // A node cannot hang under itself, nor under one of its own
         // children (that would be a loop).
-        if target == dragged || crate::agents::Workspace::descendants_of(&self.prefs.agents.workspaces, dragged).contains(&target) {
+        if target == dragged || ::agents::Workspace::descendants_of(&self.prefs.agents.workspaces, dragged).contains(&target) {
             return;
         }
         if let Some(node) = self.prefs.agents.workspaces.get_mut(dragged) {
@@ -193,22 +192,22 @@ impl RustCord {
         let mut remove = false;
         let mut export = false;
         // The popup hangs from the place the menu was opened at, so it is
-        // drawn as if it were a widget there.
-        let anchor = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(at, vec2(1.0, 1.0))), |ui| {
-            ui.allocate_exact_size(vec2(1.0, 1.0), egui::Sense::hover())
-        })
-        .inner;
-        egui::popup_below_widget(ui, popup, &anchor, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-            ui.set_min_width(180.0);
-            if ui.button(crate::i18n::tr("Rename")).clicked() {
-                rename = true;
-            }
-            if ui.button(crate::i18n::tr("Export as Markdown")).clicked() {
-                export = true;
-            }
-            if ui.button(crate::i18n::tr("Remove")).clicked() {
-                remove = true;
-            }
+        // The popup hangs where the menu was opened, so it is drawn as a
+        // little window there (egui has no way of dropping things onto each
+        // other, so the menu is a window of its own).
+        egui::Area::new(popup).fixed_pos(at).order(egui::Order::Popup).show(ui, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_min_width(180.0);
+                if ui.button(crate::i18n::tr("Rename")).clicked() {
+                    rename = true;
+                }
+                if ui.button(crate::i18n::tr("Export as Markdown")).clicked() {
+                    export = true;
+                }
+                if ui.button(crate::i18n::tr("Remove")).clicked() {
+                    remove = true;
+                }
+            });
         });
         if rename {
             self.agent_menu = None;
@@ -234,6 +233,7 @@ impl RustCord {
         let theme = self.theme.clone();
         let ctx = self.ctx.clone();
         let mut done = false;
+        let mut cancel = false;
         let mut open = true;
         egui::Window::new(crate::i18n::tr("Rename")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
             ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0));
@@ -242,7 +242,7 @@ impl RustCord {
                     done = true;
                 }
                 if super::super::button::Button::secondary("Cancel").size(super::super::button::Size::Sm).show(ui, &theme).clicked() {
-                    open = false;
+                    cancel = true;
                 }
             });
         });
@@ -255,7 +255,7 @@ impl RustCord {
             self.agent_rename = None;
             self.agents_changed();
         }
-        if !open {
+        if cancel {
             self.agent_rename = None;
         }
     }
@@ -264,7 +264,7 @@ impl RustCord {
     fn export_workspace(&mut self, index: usize) {
         let Some(node) = self.prefs.agents.workspaces.get(index) else { return };
         let title = node.label().to_string();
-        let session = crate::agents::Session::open(self.config_dir.as_deref(), node.agent, index);
+        let session = ::agents::Session::open(self.config_dir.as_deref(), node.agent, index);
         if session.is_empty() {
             self.toast(crate::i18n::tr("Nothing to export yet.").to_string(), true);
             return;
@@ -283,7 +283,7 @@ impl RustCord {
 
     /// A node and everything under it, gone.
     fn remove_workspace(&mut self, index: usize) {
-        let gone = crate::agents::Workspace::descendants_of(&self.prefs.agents.workspaces, index);
+        let gone = ::agents::Workspace::descendants_of(&self.prefs.agents.workspaces, index);
         let mut kept = Vec::new();
         for (i, node) in self.prefs.agents.workspaces.iter().enumerate() {
             // A node whose parent is gone goes with it.

@@ -1089,7 +1089,7 @@ impl LocalPrefs {
 
 impl Default for LocalPrefs {
     fn default() -> Self {
-        Self { login_warning_hidden: false, call_window: None, zoom: 1.0, reduced_motion: false, high_performance: false, battery_saver: false, game_mode: crate::hibernate::GameMode::Off, game_modes: Vec::new(), tray_saves_memory: false, soundcloud_status: true, time_format: None, hour24: false, sidebar_width: crate::ui::SIDEBAR_DEFAULT, call_chat_width: 480.0, dm_call_height: None, theme_color: None, own_colors: Default::default(), own_accent: None, own_parts: Default::default(), own_font: String::new(), background: None,
+        Self { login_warning_hidden: false, proxy_enabled: false, proxy_url: String::new(), agents: Default::default(), call_window: None, zoom: 1.0, reduced_motion: false, high_performance: false, battery_saver: false, game_mode: crate::hibernate::GameMode::Off, game_modes: Vec::new(), tray_saves_memory: false, soundcloud_status: true, time_format: None, hour24: false, sidebar_width: crate::ui::SIDEBAR_DEFAULT, call_chat_width: 480.0, dm_call_height: None, theme_color: None, own_colors: Default::default(), own_accent: None, own_parts: Default::default(), own_font: String::new(), background: None,
             spellcheck: true,
             self_mute: false,
             self_deaf: false,

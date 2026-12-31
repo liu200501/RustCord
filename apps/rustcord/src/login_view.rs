@@ -291,8 +291,8 @@ pub fn page_context() -> Box<WebContext> {
 pub(crate) fn with_proxy<'a>(builder: wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a> {
     let Some((host, port, socks)) = discord::proxy::for_browser() else { return builder };
     let endpoint = wry::ProxyEndpoint { host, port };
-    let config = if socks { wry::ProxyConfig::Socks5(endpoint) } else { wry::ProxyConfig::Http(endpoint) };
     log::info!("page: through the proxy ({} {})", if socks { "socks5" } else { "http" }, endpoint.host);
+    let config = if socks { wry::ProxyConfig::Socks5(endpoint) } else { wry::ProxyConfig::Http(endpoint) };
     builder.with_proxy_config(config)
 }
 

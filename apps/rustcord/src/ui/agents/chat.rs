@@ -11,7 +11,7 @@
 
 use crate::app::RustCord;
 use crate::style::Theme;
-use crate::agents::Turn;
+use ::agents::Turn;
 use eframe::egui::{self, pos2, Align2, Rect, RichText, Sense, Stroke, Vec2};
 
 /// The widest a bubble may be. (Telegram's `msgMaxWidth` is a fixed size,
@@ -80,7 +80,7 @@ impl RustCord {
                 while end + 1 < turns.len() && turns[end + 1].role == turns[start].role {
                     end += 1;
                 }
-                let mine = turns[start].role == crate::agents::Role::Me;
+                let mine = turns[start].role == ::agents::Role::Me;
                 for (i, turn) in turns[start..=end].iter().enumerate() {
                     let first = i == 0;
                     let last = i == end - start;
@@ -108,9 +108,9 @@ impl RustCord {
     }
 
     /// The line above the conversation: where the node hangs, and who answers.
-    fn chat_header(&mut self, ui: &mut egui::Ui, t: &Theme, node: &crate::agents::Workspace, agent: Option<&crate::agents::Agent>) {
+    fn chat_header(&mut self, ui: &mut egui::Ui, t: &Theme, node: &::agents::Workspace, agent: Option<&::agents::Agent>) {
         ui.horizontal(|ui| {
-            let title = crate::agents::Workspace::path_of(&self.prefs.agents.workspaces, self.prefs.agents.open.unwrap_or(0));
+            let title = ::agents::Workspace::path_of(&self.prefs.agents.workspaces, self.prefs.agents.open.unwrap_or(0));
             ui.label(RichText::new(title).size(15.0).color(t.header_primary));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 let model = node
@@ -144,8 +144,8 @@ impl RustCord {
         bubble_width = bubble_width.min(avail.max(56.0));
 
         let height = galley.size().y + 20.0;
-        let row = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-        let rect = row.response.rect;
+        let (_, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let rect = response.rect;
         let left = rect.left();
         // Mine sits against the right edge; the agent's against the left.
         let bubble_x = if mine { rect.right() - bubble_width - 4.0 } else { left + avatar_space };
@@ -190,7 +190,8 @@ impl RustCord {
     fn chat_input(&mut self, ui: &mut egui::Ui, t: &Theme) {
         ui.separator();
         ui.horizontal(|ui| {
-            let mut text = self.agent_input.take();
+            // (The text is the app's own, so it is still there next frame.)
+            let mut text = std::mem::take(&mut self.agent_input);
             let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(ui.available_width() - 80.0).hint_text(crate::i18n::tr("Say something…")));
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !text.trim().is_empty() {
                 self.agent_input = text;
@@ -217,7 +218,7 @@ impl RustCord {
     /// What was said in a node's conversation, read from disk.
     fn agent_turns(&self, index: usize) -> Vec<Turn> {
         let Some(node) = self.prefs.agents.workspaces.get(index) else { return Vec::new() };
-        crate::agents::Session::open(self.config_dir.as_deref(), node.agent, index).turns().to_vec()
+        ::agents::Session::open(self.config_dir.as_deref(), node.agent, index).turns().to_vec()
     }
 }
 
@@ -240,13 +241,14 @@ fn paint_bubble(painter: &egui::Painter, rect: Rect, fill: egui::Color32, edge: 
     }
     // A hairline, so the bubble is seen against a background of the same
     // colour.
-    painter.rect_stroke(rect, RADIUS, Stroke::new(1.0, edge.gamma_multiply(0.6)));
+    painter.rect_stroke(rect, RADIUS, Stroke::new(1.0_f32, edge.gamma_multiply(0.6)));
 }
 
-/// The time of a turn, as `HH:MM`.
+/// The time of a turn, as `HH:MM` (in this PC's time zone).
 fn clock(ts: i64) -> String {
-    let Ok(time) = chrono::DateTime::from_timestamp(ts, 0) else { return String::new() };
-    time.format("%H:%M").to_string()
+    use chrono::{DateTime, Local};
+    let Some(time) = DateTime::from_timestamp(ts, 0) else { return String::new() };
+    time.with_timezone(&Local).format("%H:%M").to_string()
 }
 
 /// This moment, in Unix seconds.

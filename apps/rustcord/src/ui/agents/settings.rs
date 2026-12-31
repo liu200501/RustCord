@@ -7,13 +7,13 @@
 
 use crate::app::RustCord;
 use crate::style::Theme;
-use crate::agents::Agent;
+use ::agents::Agent;
 use eframe::egui::{self, RichText};
 
 impl RustCord {
     /// The page: the agents that are there, and how to add one.
-    pub(super) fn agents_tab(&mut self, ui: &mut egui::Ui, t: &Theme) {
-        super::super::heading(ui, t, "Agents");
+    pub(crate) fn agents_tab(&mut self, ui: &mut egui::Ui, t: &Theme) {
+        super::super::settings::heading(ui, t, "Agents");
         ui.label(
             RichText::new(crate::i18n::tr(
                 "An agent is a model you talk to. It is asked the way OpenAI's own API is asked, so most services that call themselves \"compatible\" work.",
@@ -112,8 +112,8 @@ impl RustCord {
         // The workspaces of each agent: a node is a conversation, and a
         // conversation begins with a node.
         ui.add_space(16.0);
-        super::super::subheading(ui, t, crate::i18n::tr("Workspaces"));
-        super::super::note(
+        super::super::settings::subheading(ui, t, crate::i18n::tr("Workspaces"));
+        super::super::settings::note(
             ui,
             t,
             crate::i18n::tr("A workspace is a conversation of its own. It may be nested as deep as you like; a child does not see what its parent was told."),
@@ -133,7 +133,7 @@ impl RustCord {
             if super::super::button::Button::secondary("Add a workspace").size(super::super::button::Size::Sm).show(ui, t).clicked() {
                 // Under the first agent that has one, or under the first.
                 let agent = self.prefs.agents.agents.len().saturating_sub(1);
-                self.prefs.agents.workspaces.push(crate::agents::Workspace::new(crate::i18n::tr("New workspace"), agent));
+                self.prefs.agents.workspaces.push(::agents::Workspace::new(crate::i18n::tr("New workspace"), agent));
                 self.agents_changed();
             }
         });
@@ -165,7 +165,7 @@ impl RustCord {
             }
         });
         // Its children.
-        let children = crate::agents::Workspace::children_of(&self.prefs.agents.workspaces, Some(index));
+        let children = ::agents::Workspace::children_of(&self.prefs.agents.workspaces, Some(index));
         for child in children {
             self.workspace_setting(ui, t, child);
         }
