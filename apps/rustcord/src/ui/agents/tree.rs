@@ -74,6 +74,7 @@ impl RustCord {
         ui.painter().text(pos2(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, icon, crate::style::medium(15.0), t.header_primary);
         let name = agent.label().to_string();
         let name_galley = ui.painter().layout_no_wrap(name, crate::style::medium(15.0), t.header_primary);
+        let name_width = name_galley.size().x;
         let mut x = rect.left() + 8.0 + 20.0;
         // The triangle that says whether the agent's nodes are shown.
         if has_children {
@@ -87,7 +88,7 @@ impl RustCord {
             let model = agent.model.clone();
             let model_galley = ui.painter().layout_no_wrap(model, crate::style::medium(12.0), t.text_muted);
             let model_x = rect.right() - model_galley.size().x - 8.0;
-            if model_x > x + name_galley.size().x + 8.0 {
+            if model_x > x + name_width + 8.0 {
                 ui.painter().galley(pos2(model_x, rect.center().y - model_galley.size().y / 2.0), model_galley, t.text_muted);
             }
         }
@@ -96,7 +97,7 @@ impl RustCord {
     /// The row of a node, and (when it is open) the rows under it.
     ///
     /// Returns the node the pointer is on, if a node is being dragged.
-    fn workspace_row(&mut self, ui: &mut egui::Ui, t: &Theme, setup: &Setup, index: usize, depth: usize, over: Option<usize>) -> Option<usize> {
+    fn workspace_row(&mut self, ui: &mut egui::Ui, t: &Theme, setup: &Setup, index: usize, depth: usize, mut over: Option<usize>) -> Option<usize> {
         let Some(node) = setup.workspaces.get(index) else { return over };
         let children = ::agents::Workspace::children_of(&setup.workspaces, Some(index));
         let open = self.workspace_open.contains(&index);
@@ -113,7 +114,7 @@ impl RustCord {
             self.agent_drag = Some(index);
         }
         // The node the pointer is on, while something is dragged.
-        let over = if self.agent_drag.is_some() && rect.contains(pointer_at(ui)) { Some(index) } else { over };
+        let under = if self.agent_drag.is_some() && rect.contains(pointer_at(ui)) { Some(index) } else { over };
 
         // The row that is being dragged on: it follows the pointer.
         if self.agent_drag == Some(index) {
@@ -145,7 +146,7 @@ impl RustCord {
             ui.painter().rect_filled(bar, 1.5, t.accent);
         }
         // The row a dragged node would land on: a line above it.
-        if over == Some(index) && self.agent_drag != Some(index) {
+        if under == Some(index) && self.agent_drag != Some(index) {
             let line = Rect::from_min_size(pos2(rect.left() + 8.0 + depth as f32 * INDENT, rect.top()), vec2(rect.width() - 24.0, 2.0));
             ui.painter().rect_filled(line, 1.0, t.accent);
         }
@@ -160,7 +161,6 @@ impl RustCord {
         }
         over
     }
-
     /// Where a dragged node lands: it hangs under the node the pointer was
     /// on (or at the top of its agent, if it was let go on nothing).
     fn finish_drag(&mut self, over: Option<usize>) {
@@ -195,16 +195,18 @@ impl RustCord {
         // The popup hangs where the menu was opened, so it is drawn as a
         // little window there (egui has no way of dropping things onto each
         // other, so the menu is a window of its own).
-        egui::Area::new(popup).fixed_pos(at).order(egui::Order::Popup).show(ui, |ui| {
+        let ctx = ui.ctx().clone();
+        let theme = t.clone();
+        egui::Area::new(popup).fixed_pos(at).order(egui::Order::Foreground).show(&ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(180.0);
-                if ui.button(crate::i18n::tr("Rename")).clicked() {
+                if super::super::button::Button::secondary("Rename").size(super::super::button::Size::Sm).show(ui, &theme).clicked() {
                     rename = true;
                 }
-                if ui.button(crate::i18n::tr("Export as Markdown")).clicked() {
+                if super::super::button::Button::secondary("Export as Markdown").size(super::super::button::Size::Sm).show(ui, &theme).clicked() {
                     export = true;
                 }
-                if ui.button(crate::i18n::tr("Remove")).clicked() {
+                if super::super::button::Button::critical("Remove").size(super::super::button::Size::Sm).show(ui, &theme).clicked() {
                     remove = true;
                 }
             });

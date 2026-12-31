@@ -28,8 +28,13 @@ impl RustCord {
         }
 
         // Each agent, with its own fields.
+        //
+        // (The list is worked on in a copy, so the borrow of it doesn't last
+        // while the app is being asked to save it.)
         let mut remove = None;
-        for (index, agent) in self.prefs.agents.agents.iter_mut().enumerate() {
+        let mut edited_any = false;
+        let mut agents = self.prefs.agents.agents.clone();
+        for (index, agent) in agents.iter_mut().enumerate() {
             let mut edited = false;
             ui.group(|ui| {
                 ui.set_width(ui.available_width());
@@ -92,18 +97,23 @@ impl RustCord {
                 });
             });
             if edited {
-                self.agents_changed();
+                // (What was typed is kept; it is written back when the list
+                // is done, so the borrow of the list doesn't last.)
+                edited_any = true;
             }
             ui.add_space(8.0);
         }
-        if let Some(index) = remove {
-            self.prefs.agents.agents.remove(index);
+        if edited_any || remove.is_some() {
+            if let Some(index) = remove {
+                agents.remove(index);
+            }
+            self.prefs.agents.agents.clone_from(&agents);
             self.agents_changed();
         }
 
         ui.horizontal(|ui| {
             if super::super::button::Button::primary("Add an agent").size(super::super::button::Size::Sm).show(ui, t).clicked() {
-                let mut agent = Agent::new(crate::i18n::tr("New agent"));
+                let agent = Agent::new(crate::i18n::tr("New agent"));
                 self.prefs.agents.agents.push(agent);
                 self.agents_changed();
             }
@@ -118,8 +128,11 @@ impl RustCord {
             t,
             crate::i18n::tr("A workspace is a conversation of its own. It may be nested as deep as you like; a child does not see what its parent was told."),
         );
-        for (index, agent) in self.prefs.agents.agents.iter().enumerate() {
-            let roots = self.prefs.agents.roots_of(index);
+        // (The list is read in a copy, so the borrow of it doesn't last while
+        // the app is being asked to change it.)
+        let setup = self.prefs.agents.clone();
+        for (index, agent) in setup.agents.iter().enumerate() {
+            let roots = setup.roots_of(index);
             if roots.is_empty() {
                 continue;
             }
@@ -141,13 +154,16 @@ impl RustCord {
 
     /// One workspace, with its name and where it hangs.
     fn workspace_setting(&mut self, ui: &mut egui::Ui, t: &Theme, index: usize) {
-        let Some(node) = self.prefs.agents.workspaces.get(index) else { return };
+        // (Read in a copy, so the borrow of it doesn't last while the app is
+        // being asked to change it.)
+        let Some(node) = self.prefs.agents.workspaces.get(index).cloned() else { return };
         let mut name = node.name.clone();
         let mut path = node.path.clone().unwrap_or_default();
         let depth = self.workspace_depth(index);
+        let theme = t.clone();
         ui.horizontal(|ui| {
             ui.add_space(depth as f32 * 16.0);
-            ui.label(RichText::new(crate::i18n::tr("Name")).size(12.0).color(t.text_muted));
+            ui.label(RichText::new(crate::i18n::tr("Name")).size(12.0).color(theme.text_muted));
             let response = ui.add(egui::TextEdit::singleline(&mut name).desired_width(160.0));
             if response.changed() {
                 if let Some(node) = self.prefs.agents.workspaces.get_mut(index) {
@@ -155,7 +171,7 @@ impl RustCord {
                 }
                 self.agents_changed();
             }
-            ui.label(RichText::new(crate::i18n::tr("Folder")).size(12.0).color(t.text_muted));
+            ui.label(RichText::new(crate::i18n::tr("Folder")).size(12.0).color(theme.text_muted));
             let response = ui.add(egui::TextEdit::singleline(&mut path).desired_width(220.0).hint_text(crate::i18n::tr("(a folder on this PC)")));
             if response.changed() {
                 if let Some(node) = self.prefs.agents.workspaces.get_mut(index) {

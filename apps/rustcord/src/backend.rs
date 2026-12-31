@@ -688,6 +688,9 @@ impl Backend {
         let ctx = std::sync::Arc::new(std::sync::OnceLock::new());
         let emitter = Emitter { tx: ev_tx, ctx: ctx.clone(), session: None };
         let agents = std::sync::Arc::new(std::sync::RwLock::new(AgentContext::default()));
+        // The thread gets one copy; this one is kept for the window, which
+        // tells the thread about the agents.
+        let for_thread = agents.clone();
         std::thread::Builder::new()
             .name("rustcord-net".into())
             .spawn(move || {
@@ -708,16 +711,13 @@ impl Backend {
                     if demo {
                         crate::demo::run(cmd_rx, emitter).await
                     } else {
-                        // (A copy for the thread; this one keeps it for the
-                        // window, which tells the thread about the agents.)
-                        run(cmd_rx, emitter, agents.clone()).await
+                        run(cmd_rx, emitter, for_thread).await
                     }
                 });
             })
             .expect("spawn network thread");
         Self { tx: cmd_tx, rx: ev_rx, ctx, agents }
     }
-
     /// The window is up: events from now on ask it for frames.
     pub fn attach(&self, ctx: egui::Context) {
         let _ = self.ctx.set(ctx);

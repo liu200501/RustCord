@@ -80,7 +80,7 @@ impl RustCord {
                 *message = Some(self.test_proxy());
             }
         });
-        if let Some(text) = message {
+        if let Some(text) = message.as_ref() {
             ui.add_space(6.0);
             ui.label(RichText::new(text).size(13.0).color(t.text_muted));
         }
