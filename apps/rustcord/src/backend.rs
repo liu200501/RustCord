@@ -71,6 +71,11 @@ pub enum Command {
     /// Messages around one (paced like history), answered as `Event::Api`.
     FetchAround { tag: String, channel: Id, around: Id, limit: u8 },
     Send(OutgoingMessage),
+    /// Say something to an agent, in the workspace `workspace` (Agent mode).
+    ///
+    /// The answer comes as `Event::AgentPiece`, piece by piece, and ends
+    /// with `Event::AgentDone`.
+    AgentSend { workspace: usize, text: String },
     /// Hand a message to Discord's scheduler, to be sent at `at` (an ISO
     /// time); answered as `Event::Api`.
     Schedule { tag: String, message: OutgoingMessage, at: String },
@@ -394,6 +399,10 @@ pub enum Event {
     /// A channel's saved history read from disk (`None` if there is none).
     CachedMessages { channel: Id, list: Option<Vec<Message>> },
     SendFailed { channel: Id, nonce: String, error: String },
+    /// A piece of an agent's answer, as it arrives (Agent mode).
+    AgentPiece { workspace: usize, text: String },
+    /// The agent's answer is over: `error` says what went wrong, if anything.
+    AgentDone { workspace: usize, error: Option<String> },
     /// Discord wants a captcha solved before it takes this friend request.
     FriendCaptcha { user: Id, challenge: crate::captcha_view::Challenge, request: discord::http::FriendRequest },
     /// Discord wants a captcha solved before it takes this friend request by username.
@@ -642,11 +651,35 @@ impl Emitter {
     }
 }
 
+/// What the agents' side of the conversation needs: the agents themselves
+/// and where the conversations are kept.
+///
+/// The networking thread starts before the window (see [`Backend::spawn`]),
+/// so it cannot be given this at the start; the window tells it later (see
+/// [`Backend::set_agents`]).
+#[derive(Clone, Default)]
+pub struct AgentContext {
+    /// The agents and their workspaces.
+    pub setup: agents::Setup,
+    /// Where the conversations are kept.
+    pub config_dir: Option<std::path::PathBuf>,
+}
+
 pub struct Backend {
     tx: UnboundedSender<Command>,
     pub rx: std::sync::mpsc::Receiver<(Option<u64>, Event)>,
     ctx: std::sync::Arc<std::sync::OnceLock<egui::Context>>,
+    /// The agents' side of the conversation (set by the window).
+    agents: std::sync::Arc<std::sync::RwLock<AgentContext>>,
 }
+
+impl Backend {
+    /// Tells the networking thread about the agents.
+    pub fn set_agents(&self, setup: agents::Setup, config_dir: Option<std::path::PathBuf>) {
+        if let Ok(mut agents) = self.agents.write() {
+            *agents = AgentContext { setup, config_dir };
+        }
+    }
 
 impl Backend {
     /// Start the networking thread (before the window: see [`Backend::attach`]).
@@ -655,6 +688,7 @@ impl Backend {
         let (ev_tx, ev_rx) = std::sync::mpsc::channel();
         let ctx = std::sync::Arc::new(std::sync::OnceLock::new());
         let emitter = Emitter { tx: ev_tx, ctx: ctx.clone(), session: None };
+        let agents = std::sync::Arc::new(std::sync::RwLock::new(AgentContext::default()));
         std::thread::Builder::new()
             .name("rustcord-net".into())
             .spawn(move || {
@@ -675,12 +709,12 @@ impl Backend {
                     if demo {
                         crate::demo::run(cmd_rx, emitter).await
                     } else {
-                        run(cmd_rx, emitter).await
+                        run(cmd_rx, emitter, agents).await
                     }
                 });
             })
             .expect("spawn network thread");
-        Self { tx: cmd_tx, rx: ev_rx, ctx }
+        Self { tx: cmd_tx, rx: ev_rx, ctx, agents }
     }
 
     /// The window is up: events from now on ask it for frames.
@@ -1245,7 +1279,7 @@ fn start_mic_app(call: Option<&voice::VoiceHandle>, gen: u64, channel: Id, app: 
     }
 }
 
-async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
+async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter, agents: std::sync::Arc<std::sync::RwLock<AgentContext>>) {
     load_client_identity();
     #[cfg(windows)]
     tokio::task::spawn_blocking(crate::login_view::remove_old_data);
@@ -2569,6 +2603,43 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
             }
             Command::Send(msg) => {
                 let _ = send_queue.send(SendJob { http: http.clone(), em: em.clone(), kind: SendKind::Message(msg) });
+            }
+            Command::AgentSend { workspace, text } => {
+                // The agent's side of the conversation: what was said there
+                // before, what the agent is told, and what is asked now.
+                let (em, context) = (em.clone(), agents.clone());
+                tokio::spawn(async move {
+                    let context = context.read().map(|c| c.clone()).unwrap_or_default();
+                    let Some(node) = context.setup.workspaces.get(workspace) else {
+                        return em.emit(Event::AgentDone { workspace, error: Some("the workspace is gone".into()) });
+                    };
+                    let Some(agent) = context.setup.agents.get(node.agent).cloned() else {
+                        return em.emit(Event::AgentDone { workspace, error: Some("the agent is gone".into()) });
+                    };
+                    // What was said before, so the agent knows the thread.
+                    let history = agents::Session::open(context.config_dir.as_deref(), node.agent, workspace);
+                    let mut messages: Vec<agents::Message> = Vec::new();
+                    for turn in history.turns() {
+                        if turn.error.is_some() {
+                            continue;
+                        }
+                        let role = match turn.role {
+                            agents::Role::Me => "user",
+                            agents::Role::It => "assistant",
+                        };
+                        messages.push(agents::Message { role, content: turn.content.clone() });
+                    }
+                    messages.push(agents::Message::user(&text));
+                    let emitter = em.clone();
+                    let answer = agents::client::chat(&agent, &messages, move |piece| {
+                        emitter.emit(Event::AgentPiece { workspace, text: piece.to_string() });
+                    })
+                    .await;
+                    match answer {
+                        Ok(_) => em.emit(Event::AgentDone { workspace, error: None }),
+                        Err(e) => em.emit(Event::AgentDone { workspace, error: Some(e) }),
+                    }
+                });
             }
             Command::Edit { channel, id, content, mentions } => {
                 let (http, em) = (http.clone(), em.clone());

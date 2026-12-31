@@ -348,6 +348,11 @@ pub struct RustCord {
     pub open_workspace: Option<usize>,
     /// What is being written to the agent (Agent mode).
     pub agent_input: String,
+    /// The answer that is coming in, as it comes (Agent mode): the node, and
+    /// what has been said of it so far.
+    pub agent_answer: Option<(usize, String)>,
+    /// The error of the last answer, if it failed.
+    pub agent_error: Option<(usize, String)>,
     pub conn: ConnState,
     pub login: LoginState,
 
@@ -1159,6 +1164,9 @@ impl RustCord {
         let blocked_notice = !config_dir.as_ref().is_some_and(|d| d.join("blocked-notice-dismissed").exists());
         let expanded_folders = crate::features::load_open_folders(config_dir.as_deref());
         let prefs = crate::features::load_prefs(config_dir.as_deref());
+        // The agents' side of the conversation: the networking thread learns
+        // about them now (it started before the window).
+        backend.set_agents(prefs.agents.clone(), config_dir.clone());
         let last_call = if demo { None } else { crate::ui::voice_notice::load(config_dir.as_deref()) };
         crate::emoji::set_skin_tone(prefs.skin_tone);
         crate::emoji::set_style(prefs.emoji_style);
@@ -1206,6 +1214,8 @@ impl RustCord {
             workspace_open: Default::default(),
             open_workspace: None,
             agent_input: String::new(),
+            agent_answer: None,
+            agent_error: None,
             conn: ConnState::Offline,
             login: LoginState::default(),
             store: Store::default(),
@@ -2568,6 +2578,8 @@ impl RustCord {
                 self.send_failed(channel, &nonce);
                 self.toast(crate::i18n::trf("Message failed to send: {error}", &[("error", &error)]), true);
             }
+            Event::AgentPiece { workspace, text } => self.agent_piece(workspace, &text),
+            Event::AgentDone { workspace, error } => self.agent_done(workspace, error),
             Event::Error(e) => self.toast(e, true),
             Event::Bytes { url, result } if self.soundboard.waiting(&url) => {
                 self.soundboard_bytes(&url, result.as_ref().ok().cloned());

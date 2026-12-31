@@ -18,17 +18,18 @@ pub struct Agent {
     pub name: String,
     /// The service's address, with the path of its API (`https://api.openai.com/v1`).
     pub base_url: String,
+    /// The key that opens the service.
+    ///
+    /// It is kept here, in the preferences, in the open: the file belongs to
+    /// the user, who may move it to another PC. (It is never written to the
+    /// log.)
+    pub api_key: String,
     /// The model to ask for.
     pub model: String,
     /// What the agent is told before the conversation starts.
     pub system_prompt: String,
     /// Its picture: an emoji, or nothing.
     pub icon: Option<String>,
-    /// The key that opens the service. It is **not** here: it is kept in the
-    /// operating system's credential store (see `keys`), so it is nowhere
-    /// near the preferences, the log, or a crash report.
-    #[serde(skip)]
-    pub has_key: bool,
 }
 
 impl Agent {
@@ -37,10 +38,10 @@ impl Agent {
         Agent {
             name: name.to_string(),
             base_url: "https://api.openai.com/v1".to_string(),
+            api_key: String::new(),
             model: String::new(),
             system_prompt: String::new(),
             icon: None,
-            has_key: false,
         }
     }
 

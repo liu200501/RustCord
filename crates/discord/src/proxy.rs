@@ -85,7 +85,9 @@ pub fn for_browser() -> Option<(String, String, bool)> {
 }
 
 /// Puts the proxy on a builder for Discord's own client, if there is one.
-pub fn apply_wreq(builder: &mut wreq::ClientBuilder) -> &mut wreq::ClientBuilder {
+///
+/// (The builder is taken and given back: `proxy()` takes it by value.)
+pub fn apply_wreq(builder: wreq::ClientBuilder) -> wreq::ClientBuilder {
     let Some(url) = current() else { return builder };
     // A socks proxy is told as "http": that is how a client is told to reach
     // it (the tunnel's own protocol is the proxy's business).
@@ -104,7 +106,7 @@ pub fn apply_wreq(builder: &mut wreq::ClientBuilder) -> &mut wreq::ClientBuilder
 }
 
 /// Puts the proxy on a builder for the ordinary clients, if there is one.
-pub fn apply_reqwest(builder: &mut reqwest::ClientBuilder) -> &mut reqwest::ClientBuilder {
+pub fn apply_reqwest(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     let Some(url) = current() else { return builder };
     let proxy = if url.starts_with("socks5://") {
         reqwest::Proxy::http(url.as_str())

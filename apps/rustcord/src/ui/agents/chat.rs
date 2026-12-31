@@ -45,6 +45,8 @@ struct Bubble<'a> {
     ts: i64,
     /// What went wrong, if anything did.
     error: Option<&'a str>,
+    /// Whether the answer is still coming (a cursor blinks at its end).
+    streaming: bool,
 }
 
 impl RustCord {
@@ -62,8 +64,11 @@ impl RustCord {
         self.chat_header(ui, t, &node, agent.as_ref());
         ui.separator();
         let turns = self.agent_turns(index);
+        // The answer that is coming in, as it comes.
+        let streaming = self.agent_answer.as_ref().filter(|(node, _)| *node == index).map(|(_, text)| text.clone());
+        let failed = self.agent_error.as_ref().filter(|(node, _)| *node == index).map(|(_, error)| error.clone());
         egui::ScrollArea::vertical().id_salt("rustcord-agent-chat").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
-            if turns.is_empty() {
+            if turns.is_empty() && streaming.is_none() && failed.is_none() {
                 ui.add_space(24.0);
                 ui.label(RichText::new(crate::i18n::tr("Nothing said yet.")).size(14.0).color(t.text_muted));
                 return;
@@ -79,10 +84,24 @@ impl RustCord {
                 for (i, turn) in turns[start..=end].iter().enumerate() {
                     let first = i == 0;
                     let last = i == end - start;
-                    let bubble = Bubble { text: &turn.content, mine, first, last, ts: turn.ts, error: turn.error.as_deref() };
+                    let bubble = Bubble { text: &turn.content, mine, first, last, ts: turn.ts, error: turn.error.as_deref(), streaming: false };
                     self.draw_bubble(ui, t, &bubble);
                 }
                 start = end + 1;
+            }
+            // The answer as it comes, with a blinking cursor at its end.
+            if let Some(text) = &streaming {
+                let bubble = Bubble { text, mine: false, first: true, last: true, ts: now(), error: None, streaming: true };
+                self.draw_bubble(ui, t, &bubble);
+                // The cursor blinks, so the frame is asked for again.
+                if (ctx_time() * 2.0) as u64 % 2 == 0 {
+                    self.ctx.request_repaint();
+                }
+            }
+            // What went wrong, if anything did.
+            if let Some(error) = &failed {
+                ui.add_space(BETWEEN_GROUPS);
+                ui.label(RichText::new(error).size(13.0).color(t.danger));
             }
         });
         self.chat_input(ui, t);
@@ -146,7 +165,13 @@ impl RustCord {
         // The text, inside the bubble.
         let text_pos = pos2(bubble_rect.left() + 14.0, bubble_rect.top() + 10.0);
         let galley = ui.painter().layout(bubble.text.to_owned(), crate::style::medium(15.0), text_color, bubble_width - 28.0);
-        ui.painter().galley(text_pos, galley, text_color);
+        ui.painter().galley(text_pos, galley.clone(), text_color);
+
+        // The cursor that blinks at the end of an answer that is still coming.
+        if bubble.streaming && (ctx_time() * 2.0) as u64 % 2 == 0 {
+            let at = pos2(text_pos.x + galley.size().x + 2.0, text_pos.y + galley.size().y - 4.0);
+            ui.painter().rect_filled(Rect::from_min_size(at, Vec2::new(2.0, 16.0)), 0.0, text_color);
+        }
 
         // The time, in the bubble's lower right corner.
         let when = clock(bubble.ts);
@@ -194,17 +219,6 @@ impl RustCord {
         let Some(node) = self.prefs.agents.workspaces.get(index) else { return Vec::new() };
         crate::agents::Session::open(self.config_dir.as_deref(), node.agent, index).turns().to_vec()
     }
-
-    /// Puts what was written into the input, and sends it.
-    fn send_to_agent(&mut self) {
-        // The backend that talks to the agent comes later; for now the words
-        // are kept, so the input works and nothing is lost.
-        let text = std::mem::take(&mut self.agent_input);
-        if text.trim().is_empty() {
-            return;
-        }
-        log::info!("agent: a message is waiting to be sent ({} characters)", text.len());
-    }
 }
 
 /// The bubble, with its corners: the corner that points at the speaker is
@@ -233,4 +247,14 @@ fn paint_bubble(painter: &egui::Painter, rect: Rect, fill: egui::Color32, edge: 
 fn clock(ts: i64) -> String {
     let Ok(time) = chrono::DateTime::from_timestamp(ts, 0) else { return String::new() };
     time.format("%H:%M").to_string()
+}
+
+/// This moment, in Unix seconds.
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// The time since the program started, in seconds: what the cursor blinks by.
+fn ctx_time() -> f32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f32()).unwrap_or(0.0)
 }

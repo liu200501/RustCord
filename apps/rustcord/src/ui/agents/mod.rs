@@ -61,4 +61,48 @@ impl RustCord {
         self.prefs.agents.agents.push(agent);
         crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
     }
+
+    /// A piece of an agent's answer, as it arrives.
+    pub(crate) fn agent_piece(&mut self, workspace: usize, text: &str) {
+        match &mut self.agent_answer {
+            Some((node, answer)) if *node == workspace => answer.push_str(text),
+            _ => self.agent_answer = Some((workspace, text.to_string())),
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// The agent's answer is over.
+    pub(crate) fn agent_done(&mut self, workspace: usize, error: Option<String>) {
+        let answer = self.agent_answer.take().filter(|(node, _)| *node == workspace).map(|(_, text)| text);
+        let node = self.prefs.agents.workspaces.get(workspace).map(|w| (w.agent, workspace));
+        if let Some((agent, workspace)) = node {
+            let mut session = crate::agents::Session::open(self.config_dir.as_deref(), agent, workspace);
+            if let Some(text) = answer.filter(|t| !t.trim().is_empty()) {
+                session.push(crate::agents::Turn::new(crate::agents::Role::It, &text));
+            }
+            if let Some(error) = &error {
+                session.push(crate::agents::Turn::failed(crate::agents::Role::It, "", error));
+                self.agent_error = Some((workspace, error.clone()));
+                log::warn!("agent: the answer failed: {error}");
+            }
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// Sends what was written to the agent.
+    pub(crate) fn send_to_agent(&mut self) {
+        let Some(workspace) = self.prefs.agents.open else { return };
+        let text = std::mem::take(&mut self.agent_input);
+        if text.trim().is_empty() {
+            return;
+        }
+        // What was said is kept, so the thread is there next time.
+        let mut session = crate::agents::Session::open(self.config_dir.as_deref(), self.prefs.agents.workspaces[workspace].agent, workspace);
+        session.push(crate::agents::Turn::new(crate::agents::Role::Me, &text));
+        self.agent_error = None;
+        self.agent_answer = None;
+        // The network thread does the asking.
+        self.backend.send(crate::backend::Command::AgentSend { workspace, text });
+        self.ctx.request_repaint();
+    }
 }

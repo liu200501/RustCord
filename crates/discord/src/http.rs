@@ -1046,8 +1046,8 @@ pub(crate) fn discord_client() -> wreq::Client {
             return client.clone();
         }
     }
-    let mut builder = browser_client().cookie_provider(COOKIES.clone());
-    crate::proxy::apply_wreq(&mut builder);
+    let builder = browser_client().cookie_provider(COOKIES.clone());
+    let builder = crate::proxy::apply_wreq(builder);
     let client = builder.build().expect("failed to build HTTP client");
     *guard = Some((proxy, client.clone()));
     client
@@ -1408,16 +1408,14 @@ pub fn plain_client_full(timeout: Duration, agent: &str, redirects: bool, pool: 
     if let Some((_, _, _, _, _, _, client)) = guard.iter().find(|(p, t, a, r, po, rf, _)| same(p, t, a, r, po, rf)) {
         return client.clone();
     }
-    let mut builder = reqwest::Client::builder().user_agent(agent).timeout(timeout).referer(referer);
-    builder = if redirects {
+    let builder = reqwest::Client::builder().user_agent(agent).timeout(timeout).referer(referer);
+    let builder = if redirects {
         builder.redirect(https_only_redirects())
     } else {
         builder.redirect(reqwest::redirect::Policy::none())
     };
-    if let Some(pool) = pool {
-        builder = builder.pool_max_idle_per_host(pool);
-    }
-    crate::proxy::apply_reqwest(&mut builder);
+    let builder = if let Some(pool) = pool { builder.pool_max_idle_per_host(pool) } else { builder };
+    let builder = crate::proxy::apply_reqwest(builder);
     let client = builder.build().expect("failed to build HTTP client");
     // (The clients of a proxy that is no longer in effect are dropped.)
     guard.retain(|(p, _, _, _, _, _, _)| *p == proxy);

@@ -5,9 +5,11 @@
 //! A **workspace** is a node under it; nodes nest without limit, and every
 //! node is its own conversation.
 
+pub mod client;
 pub mod config;
 pub mod session;
 
+pub use client::Message;
 pub use config::{Agent, Overrides, Workspace};
 pub use session::{Role, Session, Turn};
 
