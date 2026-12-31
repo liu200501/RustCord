@@ -150,6 +150,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "agents"
+version = "0.4.64"
+dependencies = [
+ "discord",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6243,6 +6255,7 @@ name = "rustcord"
 version = "0.4.64"
 dependencies = [
  "ab_glyph",
+ "agents",
  "arboard",
  "base64 0.22.1",
  "block2 0.6.2",
@@ -7690,6 +7703,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-socks"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615"
+dependencies = [
+ "either",
+ "futures-util",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -9656,6 +9681,7 @@ dependencies = [
  "system-configuration",
  "tokio",
  "tokio-btls",
+ "tokio-socks",
  "tokio-tungstenite 0.29.0",
  "tokio-util",
  "tower",
